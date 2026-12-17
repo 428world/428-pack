@@ -39,7 +39,9 @@ def check_pack(site: Site, pack: Pack) -> list[str]:
         failure = install(site.pack_url(pack), expected["side"], folder)
         if failure:
             return [failure]
-        return compare(Counter(expected["mods"]), folder)
+        return compare(Counter(expected["mods"]), folder) + skipped(
+            site.folder / pack.name, expected["side"], folder
+        )
 
 
 def install(pack_url: str, side: str, folder: Path) -> str | None:
@@ -81,6 +83,21 @@ def compare(expected: Counter, folder: Path) -> list[str]:
             installed[mod] += 1
     problems += [f"missing mod: {mod}" for mod in (expected - installed).elements()]
     problems += [f"extra mod: {mod}" for mod in (installed - expected).elements()]
+    return problems
+
+
+def skipped(served: Path, side: str, folder: Path) -> list[str]:
+    """Mods in the pack that packwiz-installer left out, which it does without an error."""
+    problems = []
+    for entry in read_toml(served / "index.toml").get("files", []):
+        if not entry.get("metafile"):
+            continue
+        mod = read_toml(served / entry["file"])
+        if not (folder / entry["file"]).with_name(mod["filename"]).exists():
+            problems.append(
+                f"extra mod: {mod['name']} ({entry['file']}) is not installed on the {side} side, "
+                f"because its side is {mod.get('side', 'not set')}"
+            )
     return problems
 
 
