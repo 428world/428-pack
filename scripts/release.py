@@ -56,20 +56,30 @@ def version_number(tag: str) -> tuple[int, ...]:
 
 def packs_at(tag: str) -> dict[str, dict]:
     """The contents of every pack.toml at a tag, by pack name."""
-    ref = f"refs/tags/{tag}"
     try:
-        files = git("ls-tree", "-r", "--name-only", ref, "packs/").splitlines()
+        # Look the tag up in git's own list, so that no text from the command line reaches git.
+        tagged = tagged_objects().get(tag)
+        if tagged is None:
+            raise PackError(
+                f"The previous release, {tag}, has no tag in this repo. Run git fetch --tags."
+            )
+        files = git("ls-tree", "-r", "--name-only", tagged, "packs/").splitlines()
         return {
-            file.split("/")[1]: tomllib.loads(git("show", f"{ref}:{file}"))
+            file.split("/")[1]: tomllib.loads(git("show", f"{tagged}:{file}"))
             for file in files
             if re.fullmatch(r"packs/[^/]+/pack\.toml", file)
         }
     except (subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
         detail = getattr(error, "stderr", None) or error
         raise PackError(
-            f"Cannot read the packs of the previous release, {tag}. "
-            f"If the tag is missing, run git fetch --tags.\n{detail}"
+            f"Cannot read the packs of the previous release, {tag}.\n{detail}"
         ) from error
+
+
+def tagged_objects() -> dict[str, str]:
+    """The hash of the object that each tag in the repo points to, by tag name."""
+    lines = git("for-each-ref", "--format=%(objectname) %(refname:strip=2)", "refs/tags/")
+    return {tag: name for name, tag in (line.split(" ", 1) for line in lines.splitlines())}
 
 
 def git(*arguments: str) -> str:
