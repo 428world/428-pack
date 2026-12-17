@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  path_filters:
+    # Written by packwiz and verified by scripts/check.py.
+    - "!packs/*/index.toml"
+    - "!packs/*/mods/**"
+    - "!licenses/**"

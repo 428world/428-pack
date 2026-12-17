@@ -1,0 +1,13 @@
+name = "Enhanced Block Entities Reloaded"
+filename = "enhancedblockentities-0.13.3+26.4-fabric.jar"
+side = "client"
+
+[download]
+url = "https://cdn.modrinth.com/data/vpenrdOI/versions/L45BAbaj/enhancedblockentities-0.13.3%2B26.4-fabric.jar"
+hash-format = "sha512"
+hash = "a13b6f47375ecff064d387108ec4721ed06199d2d8164358a860caf2d20ca20afb20aeff53aa6b58c15d6f653dde87a136324e65e9f27f5c0b4f66557fc283b2"
+
+[update]
+[update.modrinth]
+mod-id = "vpenrdOI"
+version = "L45BAbaj"

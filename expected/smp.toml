@@ -1,0 +1,14 @@
+# Fabric mod IDs that must be installed, as written in each JAR's fabric.mod.json.
+side = "server"
+mods = [
+    "carpet",
+    "carpet428",
+    "fabric-api",
+    "fabricproxy-lite",
+    "ferritecore",
+    "krypton",
+    "lithium",
+    "servux",
+    "spark",
+    "syncmatica",
+]

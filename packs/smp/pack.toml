@@ -1,0 +1,13 @@
+name = "428 SMP"
+author = "428world"
+version = "1.0.0"
+pack-format = "packwiz:1.1.0"
+
+[index]
+file = "index.toml"
+hash-format = "sha256"
+hash = "3a9229e57868b6f427eaf69fd4fdcd47ed51041c286bc20f7ac858a145f10b4f"
+
+[versions]
+fabric = "0.20.1"
+minecraft = "26.4"

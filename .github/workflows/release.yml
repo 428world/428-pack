@@ -1,0 +1,123 @@
+name: Release packs
+
+on:
+  push:
+    # Wider than a valid version tag, so that a mistyped one stops with a clear message.
+    tags: ["v[0-9]*"]
+
+permissions: {}
+
+# One release at a time, so that an older one cannot replace a newer one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      site-artifact: ${{ steps.names.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The release notes read the packs at the previous release's tag.
+          persist-credentials: false
+      - name: Check the tag and write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p release/assets
+          python3 scripts/github_release.py notes "$TAG" release
+          cat release/notes.md
+      - uses: ./.github/actions/install-packwiz
+      - name: Check the packs and keep the site they were installed from
+        run: python3 scripts/check.py --site site
+      - name: Export the Client pack for members to download
+        run: python3 scripts/export_client.py site release/assets
+      # Files put in release/assets before this point become downloads on the GitHub Release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+      # deploy-pages stops if two artifacts have its name, so each attempt uses its own name.
+      # A later job cannot work the name out, because re-running it raises the attempt number.
+      - id: names
+        run: echo "site=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          name: ${{ steps.names.outputs.site }}
+          path: site
+          retention-days: 30 # As long as GitHub allows a re-run. The default is 1 day.
+          include-hidden-files: true # Publish exactly what was checked.
+
+  # "Re-run failed jobs" keeps the result of the build job, even if a newer release has been
+  # published since. So every job below checks for a newer release itself.
+  draft-release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/github_release.py draft "$TAG" release
+
+  publish-site:
+    needs: [build, draft-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: read # The check finds out which release is live.
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Check that no newer release is published or live, and that the notes are up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/github_release.py check "$TAG" release
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy
+        with:
+          artifact_name: ${{ needs.build.outputs.site-artifact }}
+
+  publish-release:
+    needs: publish-site
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      deployments: read # The script finds out which release is live.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: python3 scripts/github_release.py publish "$TAG"
