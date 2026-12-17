@@ -1,0 +1,13 @@
+name = "FabricProxy-Lite"
+filename = "FabricProxy-Lite-2.13.0.jar"
+side = "server"
+
+[download]
+url = "https://cdn.modrinth.com/data/8dI2tmqs/versions/ghr5GlmJ/FabricProxy-Lite-2.13.0.jar"
+hash-format = "sha512"
+hash = "51877b4c19e6fad1054ed16e6e81d849714da7d829b0a294c8cf8409842b92642635ddd448000d2c9b3d2c843b7b552b27be223fa61ad41b0f3a99c76932fb0e"
+
+[update]
+[update.modrinth]
+mod-id = "8dI2tmqs"
+version = "ghr5GlmJ"

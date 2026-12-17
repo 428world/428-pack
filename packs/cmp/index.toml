@@ -1,0 +1,61 @@
+hash-format = "sha256"
+
+[[files]]
+file = "mods/428-carpet.pw.toml"
+hash = "e3fbb34694a75136536f46b98a1662db0e4a1821bb42b9f660bbc1b5bdc6638c"
+metafile = true
+
+[[files]]
+file = "mods/axiom.pw.toml"
+hash = "ac20cd4577bb6fc83332767473d0e91ef3824be1d4b149d461102f5423108a1d"
+metafile = true
+
+[[files]]
+file = "mods/carpet-tis-addition.pw.toml"
+hash = "9c17724d174d2783346f0ed8cd2a8718b25cb351c72471486ac9888099a8627c"
+metafile = true
+
+[[files]]
+file = "mods/carpet.pw.toml"
+hash = "10e5e3604b2739ad845dbf288f3cbd1d6bc37a1460aeab54de0fb7e40c17ad14"
+metafile = true
+
+[[files]]
+file = "mods/fabric-api.pw.toml"
+hash = "4d8f8ff6949a96eee7a0a6133323771ec6fd36ed4922c83f4bfa0ace4b1fa4ad"
+metafile = true
+
+[[files]]
+file = "mods/fabricproxy-lite.pw.toml"
+hash = "cdd48b786fb3400c5096c8e36845e8ddf0d338016e2e4ade051d0670391f5d41"
+metafile = true
+
+[[files]]
+file = "mods/ferrite-core.pw.toml"
+hash = "069d81cab53c0141459ad4d70bcf3e10f17652f24cc62d3b4a0fc2cd2b700871"
+metafile = true
+
+[[files]]
+file = "mods/krypton.pw.toml"
+hash = "c25f4520bb47c1d22457cda782050c373f1d33d08605720fdf711251890bd150"
+metafile = true
+
+[[files]]
+file = "mods/lithium.pw.toml"
+hash = "f1e46c17501f2778faee7a9389988b46689fff6a969c392f41fe262b72e80b6a"
+metafile = true
+
+[[files]]
+file = "mods/servux.pw.toml"
+hash = "82b4afb4d3443fea20eea0b062791a0c3482b4832d5805dfb54154c3d8ce4c4a"
+metafile = true
+
+[[files]]
+file = "mods/spark.pw.toml"
+hash = "00df37dc62293de44beb97e2d2018f9836d687e1220c20cf2af1996abfcfe0e4"
+metafile = true
+
+[[files]]
+file = "mods/syncmatica.pw.toml"
+hash = "d5e19c415686067ea75715ccdb831814a1b85f5d46b9df3f2a60efc4b09aa471"
+metafile = true
