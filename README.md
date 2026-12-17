@@ -225,10 +225,10 @@ If a later step failed, for example during a GitHub outage, select **Re-run fail
 
 Re-running an older release stops once a newer one is published or its site is live. To undo a release, release the older mods under a new, higher version.
 
-If you give up on a failed release, look at the `publish-site` job of its workflow run:
+If you give up on a failed release, open the SMP pack's [URL](#pack-urls) and look at the `version`. It can take about 10 minutes to change:
 
-- **If it never succeeded**, delete the draft under **Releases**.
-- **If it succeeded**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published.
+- **If it is not the failed version**, delete the draft under **Releases**.
+- **If it is the failed version**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so if the failed release changed the Minecraft or loader version, edit the notes to say that it changed back.
 
 ### Pack URLs
 
@@ -324,7 +324,7 @@ To start with the mods that are already installed, for example during a GitHub o
 
 Remove the setting after the outage, or SMP or CMP never installs a release again.
 
-The script refuses this setting until the pack has been installed once, because there are no pack mods to start with. If the first install fails, fix the cause and start again.
+The script refuses this setting if there is no installed pack to start with. If the first install fails, fix the cause and start again.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 

@@ -7,8 +7,8 @@
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
 #   SERVER_JAR        JAR that starts the Fabric server. Default: fabric-server-launch.jar
 #   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed.
-#                     Refused until a first install has succeeded, and while a failed
-#                     install has changed only some of them.
+#                     Refused if there is no installed pack, or while a failed install
+#                     has changed only some of the mods.
 set -eu
 
 tools=.packwiz
@@ -25,9 +25,9 @@ stop() {
     if half_installed; then
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
-    elif ! installed_before; then
+    elif ! has_installed_pack; then
         rm -f "$mods_before"
-        say "The pack has never been installed here, so the server needs a successful install first."
+        say "There is no installed pack to start with, so an install must succeed first."
     else
         rm -f "$mods_before"
         say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
@@ -45,8 +45,8 @@ half_installed() {
 }
 
 # packwiz-installer writes this file only when an install succeeds.
-installed_before() {
-    [ -f packwiz.json ]
+has_installed_pack() {
+    [ -f packwiz.json ] && [ -n "$(list_mods)" ]
 }
 
 has_sha256() {
@@ -84,7 +84,7 @@ install_pack() {
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
     ! half_installed || stop "SKIP_PACK_UPDATE is 1, but the last install did not finish"
-    installed_before || stop "SKIP_PACK_UPDATE is 1, but there is no earlier install to start with"
+    has_installed_pack || stop "SKIP_PACK_UPDATE is 1, but the mods are missing"
     rm -f "$mods_before"
     say "SKIP_PACK_UPDATE is 1, so the mods are not updated"
 else

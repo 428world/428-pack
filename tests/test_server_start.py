@@ -259,9 +259,15 @@ class ServerStartTest(unittest.TestCase):
         self.release(alpha="1")
         (self.site / "pack.toml").unlink()
         result = self.start()
-        self.assert_not_started(result, "could not install the pack", "never been installed")
+        self.assert_not_started(result, "could not install the pack", "no installed pack")
         self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "never been installed")
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
+
+    def test_does_not_skip_the_install_when_the_installed_mods_are_gone(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        shutil.rmtree(self.server / "mods")
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
 
     def test_does_not_start_without_a_pack_url(self):
         self.assert_not_started(self.start(PACK_URL=""), "PACK_URL")
