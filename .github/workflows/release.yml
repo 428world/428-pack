@@ -37,6 +37,8 @@ jobs:
       - uses: ./.github/actions/install-packwiz
       - name: Check the packs and keep the site they were installed from
         run: python3 scripts/check.py --site site
+      - name: Export the Client pack for members to download
+        run: python3 scripts/export_client.py site release/assets
       # Files put in release/assets before this point become downloads on the GitHub Release.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
