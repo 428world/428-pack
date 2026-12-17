@@ -1,0 +1,3 @@
+# packwiz hashes these files byte for byte. Converting line endings would change
+# the hashes and break installs.
+packs/** -text

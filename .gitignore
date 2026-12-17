@@ -1,0 +1,8 @@
+# Tools downloaded by the check
+/.cache/
+# Built copy of the site
+/site/
+# Pack exports
+*.mrpack
+__pycache__/
+.DS_Store
