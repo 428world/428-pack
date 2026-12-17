@@ -31,7 +31,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           mkdir -p release/assets
-          python3 scripts/github_release.py notes "$TAG" > release/notes.md
+          python3 scripts/github_release.py notes "$TAG" release
           cat release/notes.md
       - uses: ./.github/actions/install-packwiz
       - name: Check the packs and keep the site they were installed from
@@ -92,11 +92,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check that no newer release is published or live
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Check that no newer release is published or live, and that the notes are up to date
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: python3 scripts/github_release.py check "$TAG"
+        run: python3 scripts/github_release.py check "$TAG" release
       - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
         id: deploy
         with:

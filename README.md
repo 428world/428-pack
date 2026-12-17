@@ -221,7 +221,7 @@ The workflow stops before it publishes anything if:
 
 Fix the problem in a pull request, then release it under the next version.
 
-If a later step failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, or another version was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version.
+If a later step failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, or another version was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version. If the notes compare with an outdated version, the workflow stops before it publishes the site.
 
 Re-running an older release stops once a newer one is published or its site is live. To undo a release, release the older mods under a new, higher version.
 
