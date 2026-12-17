@@ -1,0 +1,131 @@
+hash-format = "sha256"
+
+[[files]]
+file = "mods/428-carpet.pw.toml"
+hash = "e3fbb34694a75136536f46b98a1662db0e4a1821bb42b9f660bbc1b5bdc6638c"
+metafile = true
+
+[[files]]
+file = "mods/axiom.pw.toml"
+hash = "ac20cd4577bb6fc83332767473d0e91ef3824be1d4b149d461102f5423108a1d"
+metafile = true
+
+[[files]]
+file = "mods/carpet.pw.toml"
+hash = "10e5e3604b2739ad845dbf288f3cbd1d6bc37a1460aeab54de0fb7e40c17ad14"
+metafile = true
+
+[[files]]
+file = "mods/chat-heads.pw.toml"
+hash = "0be21258836c8fc4c9f357d1bcf3c5d8e2e4783be185f9d33c7519a082b53256"
+metafile = true
+
+[[files]]
+file = "mods/dynamic-fps.pw.toml"
+hash = "8d60af0abac9e71ecfa0867b28cfd3692af49991258792e9ea343ac8c792f9da"
+metafile = true
+
+[[files]]
+file = "mods/ebe-reloaded.pw.toml"
+hash = "487ecdbad69310d1ea947d2180fdfffcc0c4b00e16f1484c2bbbfef0e1d525d7"
+metafile = true
+
+[[files]]
+file = "mods/entityculling.pw.toml"
+hash = "b3bf063199b59d1ba40663f913944ecea0c06d0f51403685c75f86ea712a9e32"
+metafile = true
+
+[[files]]
+file = "mods/fabric-api.pw.toml"
+hash = "4d8f8ff6949a96eee7a0a6133323771ec6fd36ed4922c83f4bfa0ace4b1fa4ad"
+metafile = true
+
+[[files]]
+file = "mods/fabric-language-kotlin.pw.toml"
+hash = "df3067d110b603115321ce67f9839cdbd9d7105551215b8e354f8d058fa8511d"
+metafile = true
+
+[[files]]
+file = "mods/ferrite-core.pw.toml"
+hash = "069d81cab53c0141459ad4d70bcf3e10f17652f24cc62d3b4a0fc2cd2b700871"
+metafile = true
+
+[[files]]
+file = "mods/immediatelyfast.pw.toml"
+hash = "e21b64481b1bd0f3f3760a50fa68bbcb5eb559980c9b881998f7e538c1894fd9"
+metafile = true
+
+[[files]]
+file = "mods/iris.pw.toml"
+hash = "b347d33f8862defad81f15b01f394a22a9be07b58fa17589919e7f22f6cd0953"
+metafile = true
+
+[[files]]
+file = "mods/item-scroller.pw.toml"
+hash = "4010b1671705f20df39f7a21de38cde288601cef2cffe27424add5562dd1a4c4"
+metafile = true
+
+[[files]]
+file = "mods/litematica.pw.toml"
+hash = "71cdc14f184cc75c25d9ec074348e531d77bb2e207b39927862e309922bac580"
+metafile = true
+
+[[files]]
+file = "mods/lithium.pw.toml"
+hash = "f1e46c17501f2778faee7a9389988b46689fff6a969c392f41fe262b72e80b6a"
+metafile = true
+
+[[files]]
+file = "mods/malilib.pw.toml"
+hash = "0f6872038c9ce86805e11e07560c9384d5fa7fe5b4c315c48ec0807571b64fc2"
+metafile = true
+
+[[files]]
+file = "mods/matlib.pw.toml"
+hash = "1dec1493c0eedb5bc1c46d82c0d5698684c75771108a0cb346cb86d790ba1bf0"
+metafile = true
+
+[[files]]
+file = "mods/minihud.pw.toml"
+hash = "adbed6ebcc73f52622232c95fba95f5d1655dd2d286efef9df242a28ee96eb0e"
+metafile = true
+
+[[files]]
+file = "mods/no-telemetry.pw.toml"
+hash = "c5e7e0a3de03c138f587fc56dca70013978677e0cde2ad19024dc798178a49bd"
+metafile = true
+
+[[files]]
+file = "mods/reeses-sodium-options.pw.toml"
+hash = "0f889d3ab2f715b91b95bc03639c4981f134060335b5b91bad48f2367f394af8"
+metafile = true
+
+[[files]]
+file = "mods/sodium-extra.pw.toml"
+hash = "e451730478cd6fe2aa082683304c938b861d6bc2f1103991d0a976cb6662af69"
+metafile = true
+
+[[files]]
+file = "mods/sodium.pw.toml"
+hash = "5c0e98a448107ea40787cad89ca66320d493999b7a4820b2b2c1712f81074aed"
+metafile = true
+
+[[files]]
+file = "mods/syncmatica.pw.toml"
+hash = "d5e19c415686067ea75715ccdb831814a1b85f5d46b9df3f2a60efc4b09aa471"
+metafile = true
+
+[[files]]
+file = "mods/tweakeroo.pw.toml"
+hash = "5d9f7fbef684d56187ae3da85b0891229657aa64170904c23404a644f8c07701"
+metafile = true
+
+[[files]]
+file = "mods/yacl.pw.toml"
+hash = "82ab906b13ddca91868dc285709222d775797d77fc60375ec3f0fa973c9e2526"
+metafile = true
+
+[[files]]
+file = "mods/zoomify.pw.toml"
+hash = "37b27e3fcf8e3f437e5cd1fac562c521620170f86c128b7143f7ff6612f295fb"
+metafile = true

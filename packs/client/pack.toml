@@ -1,0 +1,13 @@
+name = "428 Client"
+author = "428world"
+version = "1.0.0"
+pack-format = "packwiz:1.1.0"
+
+[index]
+file = "index.toml"
+hash-format = "sha256"
+hash = "17a7ef3da9fe78b032c33dd692534478cb8d22f44c1c13c9791e68efb4702c9d"
+
+[versions]
+fabric = "0.20.1"
+minecraft = "26.4"

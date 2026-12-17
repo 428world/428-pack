@@ -4,6 +4,7 @@ The mod packs for the 428 Minecraft network, defined with [packwiz](https://pack
 
 | Pack | Folder | Used by |
 |---|---|---|
+| Client | `packs/client` | Members, on both SMP and CMP |
 | SMP | `packs/smp` | The 428 survival server |
 
 Each mod is a small text file in its pack's `mods` folder. The file links to the official download, so this repo contains no mod JARs.
@@ -56,6 +57,15 @@ For a Modrinth mod, run the `add` command again with the new version ID. It repl
 
 For 428 Carpet, run `packwiz update 428-carpet`. It only looks at releases made from the branch recorded in the mod's file, so run `packwiz github add` again when 428 Carpet moves to a new branch.
 
+### Client mods to update together
+
+Some client mods only work with certain versions of each other. Update each group in one pull request:
+
+- **Sodium, Sodium Extra, Reese's Sodium Options and Iris.** Sodium Extra and Reese's Sodium Options each require one exact Sodium version. Wait until both have a stable build for the new Sodium, and check which Sodium version the Iris build requires.
+- **MaLiLib, Litematica, MiniHUD, Tweakeroo and Item Scroller.** The last four accept only a narrow range of MaLiLib versions. Syncmatica also rejects old MaLiLib and Litematica builds, so check it too.
+
+The check does not compare these version requirements. Read them in the `depends` and `breaks` parts of each JAR's `fabric.mod.json`, or start the game with the pack installed.
+
 ### Remove a mod
 
 ```sh
@@ -77,6 +87,17 @@ This builds the site that servers download from, installs each pack from it with
 If you edit a pack file by hand, run `packwiz refresh` in the pack's folder to update its index.
 
 The same command runs on every pull request. Neither a pull request nor a merge publishes anything.
+
+### Export the Client pack
+
+The check also exports the Client pack as an `.mrpack`, the format that the Modrinth app imports. It fails if the export fails, leaves out a mod, or contains a file instead of a link to its download. The check deletes the exported file. To keep one, for example to try it in the Modrinth app:
+
+```sh
+python3 scripts/build_site.py site
+python3 scripts/export_client.py site export
+```
+
+`site` must be empty or missing. Git ignores `site` and `.mrpack` files, so neither is committed.
 
 ### Add a pack
 
