@@ -118,7 +118,9 @@ def differing_builds(builds: dict[str, dict[str, str]]) -> list[str]:
 
 
 def mod_id(path: Path) -> str | None:
-    """The mod's ID from its fabric.mod.json, or None if the file is not a Fabric mod."""
+    """The mod's ID from its fabric.mod.json, or None if Fabric would not load the file as a mod."""
+    if path.suffix != ".jar" or path.name.startswith("."):  # Fabric ignores these names.
+        return None
     try:
         with zipfile.ZipFile(path) as jar:
             # strict=False: some mods have raw line breaks inside strings, as Fabric allows.
