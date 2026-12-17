@@ -2,7 +2,7 @@
 
 ## Mod changes and releases
 
-Merging a mod change publishes nothing. After you add, update or remove mods, ask the user whether to release. On a yes, open a separate PR that sets the new `version` in every `packs/<pack>/pack.toml`, choosing it as `README.md` > "Choose the version" says, and check it with `scripts/release.py`.
+Merging a mod change publishes nothing. When you add, update or remove mods, ask the user whether to release before you open the PR. On a yes, set the new `version` in every `packs/<pack>/pack.toml` in the same PR, choosing it as `README.md` > "Choose the version" says, and check it with `scripts/release.py`. On a no, leave the version for a later release.
 
 ## Agent skills
 
