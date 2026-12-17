@@ -15,6 +15,8 @@ tools=.packwiz
 github=https://github.com/packwiz
 # The mods as they were before an install that has not succeeded yet.
 mods_before=$tools/mods-before
+# The pack's mods before an install, until those that left the pack are deleted.
+pack_mods_before=$tools/pack-mods-before
 
 say() {
     echo "[start.sh] $*"
@@ -44,9 +46,24 @@ half_installed() {
     [ -f "$mods_before" ] && [ "$(list_mods)" != "$(cat "$mods_before")" ]
 }
 
-# packwiz-installer writes this file only when an install succeeds.
+# The mod JARs that packwiz-installer put there. It writes packwiz.json only when an install succeeds.
+pack_mods() {
+    [ ! -f packwiz.json ] || python3 -I -c '
+import json
+for file in json.load(open("packwiz.json", encoding="utf-8")).get("cachedFiles", {}).values():
+    if (file.get("cachedLocation") or "").endswith(".jar"):
+        print(file["cachedLocation"])'
+}
+
+# Reads file names, and prints those that exist.
+existing() {
+    while IFS= read -r file; do
+        [ ! -f "$file" ] || printf '%s\n' "$file"
+    done
+}
+
 has_installed_pack() {
-    [ -f packwiz.json ] && [ -n "$(list_mods)" ]
+    [ -n "$(pack_mods | existing)" ]
 }
 
 has_sha256() {
@@ -64,6 +81,12 @@ fetch() {
     has_sha256 "$tools/$name" "$2" || stop "$name from $1 has the wrong SHA-256"
 }
 
+# The mods that left the pack but are still there.
+old_mods() {
+    current=$(pack_mods)
+    grep -vxF -e "$current" "$pack_mods_before" | existing
+}
+
 install_pack() {
     [ -n "${PACK_URL:-}" ] || stop "PACK_URL is not set"
     # Keep these the same as in scripts/tools.py.
@@ -74,12 +97,21 @@ install_pack() {
     say "Installing the pack from $PACK_URL"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
+    # Add to the list from an earlier failure, which can hold mods that packwiz.json has forgotten.
+    pack_mods >>"$pack_mods_before" || stop "could not read packwiz.json"
+    sort -u -o "$pack_mods_before" "$pack_mods_before"
     # The installer must not read the console commands meant for the server.
     java -jar "$tools/packwiz-installer-bootstrap.jar" \
         --bootstrap-no-update --bootstrap-main-jar "$tools/packwiz-installer.jar" \
         --no-gui --side server "$PACK_URL" </dev/null ||
         stop "could not install the pack. The reason is in the lines above."
-    rm -f "$mods_before"
+    # The installer only warns when it cannot delete a mod that left the pack, and then forgets it.
+    old_mods | while IFS= read -r file; do
+        rm -f "$file" || true
+    done
+    left=$(old_mods)
+    [ -z "$left" ] || stop "the pack no longer has these mods, but the script could not delete them:" "$left"
+    rm -f "$mods_before" "$pack_mods_before"
 }
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then

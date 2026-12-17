@@ -269,6 +269,37 @@ class ServerStartTest(unittest.TestCase):
         shutil.rmtree(self.server / "mods")
         self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
 
+    def test_does_not_skip_the_install_when_only_mods_from_outside_the_pack_remain(self):
+        self.release(**{"it's alpha": "1"})
+        self.assert_started(self.start())
+        mods = self.server / "mods"
+        (mods / "own.jar").write_text("not from the pack")
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        (mods / "it's alpha-1.jar").unlink()
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
+        self.assertEqual(self.installed(), ["own.jar"])
+
+    def test_does_not_start_while_a_mod_that_left_the_pack_cannot_be_deleted(self):
+        self.release(alpha="1", beta="1")
+        self.assert_started(self.start())
+        mods = self.server / "mods"
+        (mods / "own.jar").write_text("not from the pack")
+        self.release(alpha="1")
+        mods.chmod(0o555)
+        self.addCleanup(mods.chmod, 0o755)
+        # packwiz-installer reports success and forgets the mod, so a later start must remember it.
+        for _ in range(2):
+            self.assert_not_started(self.start(), "could not delete them: mods/beta-1.jar")
+        # Nothing was changed, so these are still the mods of the previous release.
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        mods.chmod(0o755)
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-1.jar", "own.jar"])
+        # Once it is gone, a mod that the operator adds under the same name is theirs.
+        (mods / "beta-1.jar").write_text("not from the pack")
+        self.assert_started(self.start())
+        self.assertIn("beta-1.jar", self.installed())
+
     def test_does_not_start_without_a_pack_url(self):
         self.assert_not_started(self.start(PACK_URL=""), "PACK_URL")
 
