@@ -215,6 +215,12 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
 
+    def test_detects_mixed_mods_when_the_mods_folder_is_a_symlink(self):
+        (self.server / "storage").mkdir()
+        (self.server / "mods").symlink_to("storage")
+        self.half_install()
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
+
     def test_skips_the_install_once_the_mods_are_restored_from_a_backup(self):
         self.half_install()
         shutil.rmtree(self.server / "mods")

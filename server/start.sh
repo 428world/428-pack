@@ -32,7 +32,7 @@ stop() {
 }
 
 list_mods() {
-    [ ! -d mods ] || find mods -type f -name '*.jar' -exec sha256sum {} + | sort
+    [ ! -d mods ] || find -H mods -type f -name '*.jar' -exec sha256sum {} + | sort
 }
 
 half_installed() {
