@@ -3,6 +3,7 @@
 # Built copy of the site
 /site/
 # Pack exports
+/export/
 *.mrpack
 __pycache__/
 .DS_Store

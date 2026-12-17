@@ -10,6 +10,43 @@ The mod packs for the 428 Minecraft network, defined with [packwiz](https://pack
 
 Each mod is a small text file in its pack's `mods` folder. The file links to the official download, so this repo contains no mod JARs.
 
+## Installing the Client pack
+
+The Client pack has the mods recommended for playing on SMP and CMP. **It is not required.** You can join both servers with an unmodified Minecraft client.
+
+Download the file for your launcher from the [latest release](https://github.com/428world/428-pack/releases/latest):
+
+| Launcher | File | Mod updates |
+|---|---|---|
+| [Prism Launcher](https://prismlauncher.org) | `428-client-prism.zip` | At each launch |
+| [Modrinth app](https://modrinth.com/app) | `428-client-<version>.mrpack` | By hand, for each release |
+
+The pack includes [Axiom](https://modrinth.com/mod/axiom), which has its own license. **Read the [Axiom EULA](https://axiom.moulberry.com/eula) before you install the pack.** Installing Axiom means that you agree to it.
+
+### Prism Launcher
+
+1. Select **Add Instance**, then **Import**.
+2. Choose `428-client-prism.zip`. Do not unzip it. Give the instance any name you like.
+3. Launch the instance. It downloads the mods before the game starts, so the first launch takes longer.
+
+You only import the instance once. At each launch it installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds and any mods you added yourself alone.
+
+**When the Minecraft or loader version changes**, a window lists the old and new versions. Select **Update**. The new versions only apply from the next launch, so this launch can stop with an error about mods. If it does, launch the instance again.
+
+Do not select **Continue anyways**. It installs the new mods but keeps the old Minecraft or loader version, so the game may not start. The window appears again at the next launch.
+
+If the update fails, for example because you are offline, select **Continue without updating** to play with the mods you already have.
+
+### Modrinth app
+
+1. Create a new instance and choose to add a modpack from a file.
+2. Choose the `.mrpack` file.
+3. Launch the instance.
+
+**The Modrinth app does not update the pack.** For each new release, download the new `.mrpack` and import it in the same way. To hear about releases, select **Watch > Custom > Releases** on this repo's GitHub page.
+
+Each import makes a new instance. To keep your settings and keybinds, copy `options.txt` and the `config` folder from the old instance's folder to the new one before you launch it. Copy the `saves` folder too if you have singleplayer worlds. Delete the old instance only when the new one works.
+
 ## Maintaining the packs
 
 ### Install the tools
@@ -99,14 +136,27 @@ The same command runs on every pull request. Neither a pull request nor a merge 
 
 ### Export the Client pack
 
-The check also exports the Client pack as an `.mrpack`, the format that the Modrinth app imports. It fails if the export fails, leaves out a mod, or contains a file instead of a link to its download. The check deletes the exported file. To keep one, for example to try it in the Modrinth app:
+The check also exports the Client pack in the two forms that members download:
+
+- **An `.mrpack`**, for the Modrinth app. The check fails if it leaves out a mod, or contains a file instead of a link to its download.
+- **A Prism Launcher instance**. It contains no mods, only a command that installs them before each launch. The check runs that command against the site it built. It fails if the installed mods are not the expected ones, or if the instance has the wrong pack URL, Minecraft version or loader version.
+
+The check deletes both files. To keep them, for example to try them in a launcher:
 
 ```sh
 python3 scripts/build_site.py site
 python3 scripts/export_client.py site export
 ```
 
-`site` must be empty or missing. Git ignores `site` and `.mrpack` files, so neither is committed.
+`site` must be empty or missing. Git ignores `site` and `export`.
+
+The Prism instance uses the released pack's URL, so before the first release it has nothing to install.
+
+### Update packwiz-installer
+
+Members run packwiz-installer and its bootstrap at every launch, so both are pinned by version and SHA-256 in `scripts/tools.py`, and both are in the Prism instance. The instance never downloads a newer one by itself. Members who already have an instance keep its version until they import the instance again.
+
+If you change a version, update `licenses/packwiz.txt` too. It goes in the instance because the licenses require their notices to be included.
 
 ### Add a pack
 
@@ -151,7 +201,7 @@ If several apply, raise the highest part only and set the lower parts to 0.
    git push origin v1.1.0+26.4
    ```
 
-The release workflow checks the tag, runs the full check, publishes the site it checked, and creates the GitHub Release. The notes flag any change of Minecraft or loader version.
+The release workflow checks the tag, runs the full check, publishes the site it checked, and creates the GitHub Release with the two Client pack files. The notes flag any change of Minecraft or loader version.
 
 The workflow stops before it publishes anything if:
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Exports the Client pack from a built site as an .mrpack, for the Modrinth app.
+"""Exports the Client pack from a built site, as one file for each launcher.
 
 Usage: python3 scripts/export_client.py <site> <folder>
+
+It writes an .mrpack for the Modrinth app and an instance for Prism Launcher.
 
 <site> is a folder made by scripts/build_site.py. It is not changed.
 """
@@ -16,9 +18,10 @@ import zipfile
 from pathlib import Path
 
 import tools
-from packs import Pack, PackError, read_toml
+from packs import ROOT, Pack, PackError, read_toml
 
 CLIENT = "client"
+CLIENT_URL = f"https://428world.github.io/428-pack/{CLIENT}/pack.toml"
 
 
 def export_mrpack(site_folder: Path, destination: Path) -> Path:
@@ -70,13 +73,57 @@ def compare(pack: Pack, mrpack: Path) -> list[str]:
     ]
 
 
+def export_prism(site_folder: Path, destination: Path) -> Path:
+    """Write the Prism Launcher instance into a folder, and return its path.
+
+    The instance contains no mods. Before each launch it installs them from CLIENT_URL.
+    """
+    versions = Pack(CLIENT, site_folder / CLIENT).metadata()["versions"]
+    # Prism adds the libraries these need, such as LWJGL, at the first launch.
+    components = {
+        "formatVersion": 1,
+        "components": [
+            {"uid": "net.minecraft", "version": versions["minecraft"], "important": True},
+            {"uid": "net.fabricmc.fabric-loader", "version": versions["fabric"]},
+        ],
+    }
+    # No version in the name, because Prism names the instance after the file and then updates it.
+    target = destination / "428-client-prism.zip"
+    tool_files = [tools.download(tool) for tool in (tools.BOOTSTRAP, tools.INSTALLER)]
+    destination.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("instance.cfg", instance_config())
+        archive.writestr("mmc-pack.json", json.dumps(components, indent=4) + "\n")
+        for path in tool_files:
+            archive.write(path, f"minecraft/{path.name}")
+        archive.write(ROOT / "licenses" / "packwiz.txt", "minecraft/packwiz-licenses.txt")
+    return target
+
+
+def instance_config() -> str:
+    """Prism's instance.cfg, in Qt's INI format.
+
+    The command runs in the minecraft folder. --bootstrap-no-update keeps it to the installer in
+    the instance. Without it, the bootstrap runs the newest installer without checking its hash.
+    """
+    command = f'"$INST_JAVA" -jar packwiz-installer-bootstrap.jar --bootstrap-no-update {CLIENT_URL}'
+    escaped = command.replace('"', r'\"')
+    return f"""[General]
+ConfigVersion=1.2
+InstanceType=OneSix
+OverrideCommands=true
+PreLaunchCommand="{escaped}"
+"""
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Export the Client pack as an .mrpack.")
+    parser = argparse.ArgumentParser(description="Export the Client pack for each launcher.")
     parser.add_argument("site", type=Path, help="a site built by build_site.py")
-    parser.add_argument("folder", type=Path, help="where to write the .mrpack")
+    parser.add_argument("folder", type=Path, help="where to write the files")
     arguments = parser.parse_args()
     try:
-        print(export_mrpack(arguments.site, arguments.folder))
+        for export in (export_mrpack, export_prism):
+            print(export(arguments.site, arguments.folder))
     except PackError as error:
         print(error, file=sys.stderr)
         return 1
