@@ -2,7 +2,7 @@ hash-format = "sha256"
 
 [[files]]
 file = "mods/428-carpet.pw.toml"
-hash = "e3fbb34694a75136536f46b98a1662db0e4a1821bb42b9f660bbc1b5bdc6638c"
+hash = "6b0fa69d898659e1ccc5b1fa437d6b761d185ed697c8fa6fdcb0637bc0b17b17"
 metafile = true
 
 [[files]]
