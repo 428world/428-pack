@@ -1,0 +1,82 @@
+name: Release packs
+
+on:
+  push:
+    # Wider than a valid version tag, so that a mistyped one stops with a clear message.
+    tags: ["v[0-9]*"]
+
+permissions: {}
+
+# One release at a time, so that an older one cannot replace a newer one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The release notes read the packs at the previous release's tag.
+          persist-credentials: false
+      - name: Check the tag and write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/released"
+          mapfile -t released < "$RUNNER_TEMP/released"
+          mkdir -p release/assets
+          python3 scripts/release.py "$TAG" --released "${released[@]}" > release/notes.md
+          cat release/notes.md
+      - run: python3 -m unittest discover tests
+      - uses: ./.github/actions/install-packwiz
+      - name: Check the packs and keep the site they were installed from
+        run: python3 scripts/check.py --site site
+      # Files put in release/assets before this point become downloads on the GitHub Release.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+          include-hidden-files: true # Publish exactly what was checked.
+
+  publish-site:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy
+
+  create-release:
+    needs: publish-site
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s nullglob
+          gh release create "$TAG" --verify-tag --latest --title "$TAG" --notes-file release/notes.md release/assets/*

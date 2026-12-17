@@ -116,6 +116,71 @@ python3 scripts/export_client.py site export
 
 The check finds the pack by itself. Keep anything that is not pack content out of `packs`, because packwiz indexes every file it finds there.
 
+## Releasing the packs
+
+Members and servers only get a change when it is released. All packs share one version and are released together by pushing a tag. Merging to `main` publishes nothing.
+
+### Choose the version
+
+A tag has the form `v<version>+<Minecraft version>`, such as `v1.0.0+26.4`.
+
+| Part | Raise it when | Example |
+|---|---|---|
+| Patch | Mods were only updated | `v1.0.0+26.4` to `v1.0.1+26.4` |
+| Minor | A mod was added or removed | `v1.0.1+26.4` to `v1.1.0+26.4` |
+| Major | The Minecraft version changed | `v1.1.0+26.4` to `v2.0.0+26.5` |
+
+If several apply, raise the highest part only and set the lower parts to 0.
+
+### Release
+
+1. In a pull request, set the new `version` in every `packs/<pack>/pack.toml`. Merge it.
+2. Update your copy of `main`, then check the tag and read the release notes. This publishes nothing:
+
+   ```sh
+   git switch main
+   git pull --tags
+   python3 scripts/release.py v1.1.0+26.4 --released v1.0.0+26.4
+   ```
+
+   After `--released`, put the tag of the latest GitHub Release. Leave the option out for the first release.
+3. Push the tag:
+
+   ```sh
+   git tag v1.1.0+26.4
+   git push origin v1.1.0+26.4
+   ```
+
+The release workflow checks the tag, runs the full check, publishes the site it checked, and creates the GitHub Release. The notes flag any change of Minecraft or loader version.
+
+The workflow stops before it publishes anything if:
+
+- The tag has the wrong form, or disagrees with the version or Minecraft version of any pack.
+- The packs use different loader versions.
+- The tag is not newer than every earlier release.
+- The check fails.
+
+Fix the problem in a pull request, then release it under the next version. If only publishing failed, for example during a GitHub outage, re-run the failed jobs.
+
+To undo a release, release the older mods under a new, higher version. Do not re-run the workflow of an older release.
+
+### Pack URLs
+
+Each pack has one URL, which always serves the latest release:
+
+```
+https://428world.github.io/428-pack/<pack>/pack.toml
+```
+
+For example, the SMP pack is at `https://428world.github.io/428-pack/smp/pack.toml`. `<pack>` is the pack's folder name, so renaming the folder breaks every install that uses the URL. GitHub can take about 10 minutes to serve a new release everywhere.
+
+### Set up GitHub Pages once
+
+A repo admin does this before the first release:
+
+1. In **Settings > Pages**, set **Source** to **GitHub Actions**.
+2. In **Settings > Environments > github-pages**, under **Deployment branches and tags**, add a tag rule for `v*`. By default only `main` can publish the site, so a release would fail.
+
 ## Mods waiting for a stable build
 
 Add each mod to the packs shown once it has a stable build for the packs' Minecraft version.
