@@ -231,6 +231,85 @@ A repo admin does this before the first release:
 1. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 2. In **Settings > Environments > github-pages**, under **Deployment branches and tags**, add a tag rule for `v*`. By default only `main` can publish the site, so a release would fail.
 
+## Running SMP and CMP
+
+SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the server. The script installs the latest release of the server's pack, then starts Fabric. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods.
+
+> [!WARNING]
+> Any server start can change mods, including a restart after a crash or a reboot. Make automatic backups of the world, for example with an MCDReforged backup plugin, and keep copies outside the server's disk.
+
+The commands below run inside the container, in the server folder: `/mcdr/server`, unless you changed `working_directory` in MCDReforged's `config.yml`.
+
+### Switch a server to its pack
+
+Do this once for SMP and once for CMP.
+
+1. Stop the server and **back up the world**.
+2. Move every mod JAR out of the mods folder. packwiz-installer never removes a mod that it did not install, so a leftover mod would be there twice.
+
+   ```sh
+   mkdir mods-before-pack
+   mv mods/*.jar mods-before-pack/
+   ```
+
+3. [Install the Fabric server](#install-the-fabric-server).
+4. Download the start script, using the tag of the latest release:
+
+   ```sh
+   curl -fLO https://raw.githubusercontent.com/428world/428-pack/v1.0.0+26.4/server/start.sh
+   ```
+
+   A pack update does not update this script. Download it again if a later release changes it.
+5. In MCDReforged's `config.yml`, set the start command and these settings. Use `smp` or `cmp` in the URL:
+
+   ```yaml
+   start_command: sh start.sh
+
+   environment:
+     PACK_URL: https://428world.github.io/428-pack/smp/pack.toml
+     JAVA_OPTIONS: -Xms4G -Xmx8G
+   ```
+
+   `JAVA_OPTIONS` sets the server's memory and any other Java options. Without it, the server gets 4 GB. The comments in the script list every setting. You can also set them as environment variables of the container, but `config.yml` wins if a setting is in both.
+6. [Supply the Velocity forwarding secret](#supply-the-velocity-forwarding-secret).
+7. Start the server. On a new server, Minecraft stops the first time and asks you to accept [its EULA](https://aka.ms/MinecraftEULA). Read it, and accept it yourself in `eula.txt`.
+
+### Install the Fabric server
+
+The pack does not install Minecraft or Fabric. Install exactly the versions under `[versions]` in the pack's `pack.toml`, which are also in the release notes. For Minecraft 26.4 and Fabric loader 0.20.1:
+
+```sh
+curl -fLO https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar
+java -jar fabric-installer-1.1.2.jar server -mcversion 26.4 -loader 0.20.1 -downloadMinecraft
+```
+
+This creates `fabric-server-launch.jar`, which the start script runs, and `server.jar`. It does not touch the world or the mods.
+
+**When a release changes the Minecraft or loader version, do this by hand before you restart the server.** The release notes flag such a release. Stop the server, back up the world, run the installer with the new versions, then start the server. Until you are ready, set [`SKIP_PACK_UPDATE`](#if-the-server-does-not-start): any restart without it, even after a crash, would install mods made for the new versions.
+
+### Supply the Velocity forwarding secret
+
+FabricProxy-Lite needs the same forwarding secret as the Velocity proxy. Never commit it or put it in a pack. Set one of these as an environment variable of the container:
+
+- `FABRIC_PROXY_SECRET_FILE`: the path, inside the container, of a file that contains only the secret. Mount the file read-only. The file must not end with a line break, because FabricProxy-Lite would treat it as part of the secret. `printf %s '<secret>'` writes none, but `echo` and most editors do.
+- `FABRIC_PROXY_SECRET`: the secret itself. Anyone who can inspect the container can read it.
+
+If both are set, the file wins. Either one overrides `secret` in `config/FabricProxy-Lite.toml`.
+
+### If the server does not start
+
+If the pack cannot be installed, the script does not start the server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
+
+To start without updating, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
+
+```yaml
+  SKIP_PACK_UPDATE: "1"
+```
+
+The server starts with the mods that are already in the mods folder. Remove the setting after the outage, or the server never updates again.
+
+If the failed start had already downloaded or deleted some mods, the folder holds a mix of two releases. The console shows each one as `Downloaded` or `Deleted`. In that case, restore `mods` and `packwiz.json` from a backup before you skip the update.
+
 ## Mods waiting for a stable build
 
 Add each mod to the packs shown once it has a stable build for the packs' Minecraft version.

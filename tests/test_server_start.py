@@ -1,0 +1,211 @@
+"""Runs server/start.sh with the real packwiz-installer, against a small pack served locally.
+
+Only the Minecraft server is replaced, by a script that echoes its console until "stop".
+Downloads by curl always fail, so the script must accept the tools that the check has pinned.
+"""
+
+import functools
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import tools  # noqa: E402
+
+JAVA = """#!/bin/sh
+case " $* " in
+*" fabric-server-launch.jar "*)
+    echo "server started: $*"
+    while read -r line; do
+        echo "console: $line"
+        [ "$line" = stop ] && exit 0
+    done
+    exit 3 ;;
+esac
+exec "{java}" "$@"
+"""
+CURL = """#!/bin/sh
+echo "curl: no network in tests" >&2
+exit 6
+"""
+
+
+class RecordingHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.server.requested.append(self.path)
+        super().do_GET()
+
+
+class ServerStartTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        self.site, self.server, self.bin = (folder / name for name in ("site", "server", "bin"))
+        for path in (self.site, self.server, self.bin):
+            path.mkdir()
+        self.write_command("java", JAVA.format(java=shutil.which("java")))
+        self.write_command("curl", CURL)
+        for tool in (tools.INSTALLER, tools.BOOTSTRAP):
+            jar = tools.download(tool)
+            (self.server / ".packwiz").mkdir(exist_ok=True)
+            shutil.copy(jar, self.server / ".packwiz" / jar.name)
+
+        handler = functools.partial(RecordingHandler, directory=self.site)
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.http.requested = []
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.url = f"http://127.0.0.1:{self.http.server_port}"
+
+    def write_command(self, name, text):
+        path = self.bin / name
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def release(self, **mods):
+        """Serve a pack with these mods, given as name=contents."""
+        shutil.rmtree(self.site)
+        (self.site / "mods").mkdir(parents=True)
+        index = 'hash-format = "sha256"\n'
+        for name, contents in mods.items():
+            filename = f"{name}-{contents}.jar"
+            (self.site / filename).write_text(contents)
+            metafile = (
+                f'name = "{name}"\nfilename = "{filename}"\nside = "both"\n[download]\n'
+                f'url = "{self.url}/{filename}"\nhash-format = "sha256"\nhash = "{sha256(contents)}"\n'
+            )
+            (self.site / "mods" / f"{name}.pw.toml").write_text(metafile)
+            index += (
+                f'[[files]]\nfile = "mods/{name}.pw.toml"\nhash = "{sha256(metafile)}"\n'
+                "metafile = true\n"
+            )
+        (self.site / "index.toml").write_text(index)
+        (self.site / "pack.toml").write_text(
+            'name = "Test"\nversion = "1.0.0"\npack-format = "packwiz:1.1.0"\n'
+            f'[index]\nfile = "index.toml"\nhash-format = "sha256"\nhash = "{sha256(index)}"\n'
+            '[versions]\nminecraft = "26.4"\n'
+        )
+
+    def start(self, console="stop\n", **settings):
+        self.http.requested.clear()
+        environment = {
+            **os.environ,
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "PACK_URL": f"{self.url}/pack.toml",
+            **settings,
+        }
+        return subprocess.run(
+            ["sh", str(ROOT / "server" / "start.sh")],
+            cwd=self.server,
+            env=environment,
+            input=console,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=120,
+        )
+
+    def installed(self):
+        return sorted(path.name for path in (self.server / "mods").glob("*"))
+
+    def assert_started(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("server started", result.stdout)
+
+    def test_installs_the_pack_and_starts_the_server_with_its_console(self):
+        self.release(alpha="1", beta="1")
+        result = self.start(console="list\nstop\n")
+        self.assert_started(result)
+        self.assertEqual(self.installed(), ["alpha-1.jar", "beta-1.jar"])
+        self.assertIn("console: list\nconsole: stop\n", result.stdout)
+
+    def test_a_restart_updates_removes_and_replaces_mods_but_keeps_other_files(self):
+        self.release(alpha="1", beta="1", gamma="1", delta="1")
+        self.assert_started(self.start())
+        (self.server / "mods" / "gamma-1.jar").unlink()
+        (self.server / "mods" / "own.jar").write_text("not from the pack")
+        self.release(alpha="2", gamma="1", delta="1")
+        self.assert_started(self.start())
+        self.assertEqual(
+            self.installed(), ["alpha-2.jar", "delta-1.jar", "gamma-1.jar", "own.jar"]
+        )
+        self.assertNotIn("/delta-1.jar", self.http.requested)
+
+    def test_a_restart_without_a_new_release_downloads_no_mods(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        self.assertIn("/alpha-1.jar", self.http.requested)
+        self.assert_started(self.start())
+        self.assertEqual(self.http.requested, ["/pack.toml"])
+
+    def assert_not_started(self, result, *messages):
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("server started", result.stdout)
+        for message in messages:
+            self.assertIn(message, result.stdout)
+
+    def test_does_not_start_when_the_pack_is_unreachable_unless_told_to_skip_it(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        (self.site / "pack.toml").unlink()
+        self.assert_not_started(
+            self.start(), "404", "could not install the pack", "SKIP_PACK_UPDATE=1"
+        )
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.http.requested, [])
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def test_does_not_start_after_a_failed_mod_download_and_completes_it_next_time(self):
+        self.release(alpha="1", beta="1")
+        self.assert_started(self.start())
+        self.release(alpha="2", beta="2")
+        (self.site / "beta-2.jar").rename(self.site / "away")
+        self.assert_not_started(self.start(), "beta", "could not install the pack")
+        (self.site / "away").rename(self.site / "beta-2.jar")
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-2.jar", "beta-2.jar"])
+
+    def test_does_not_start_without_a_pack_url(self):
+        self.assert_not_started(self.start(PACK_URL=""), "PACK_URL")
+
+    def test_does_not_run_a_tool_that_is_not_the_pinned_build(self):
+        self.release(alpha="1")
+        jar = self.server / ".packwiz" / "packwiz-installer.jar"
+        jar.write_text("other build")
+        self.assert_not_started(self.start(), "could not download packwiz-installer.jar")
+        self.write_command(
+            "curl", '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho altered >"$2"\n'
+        )
+        self.assert_not_started(self.start(), "packwiz-installer.jar", "wrong SHA-256")
+        self.assertEqual(self.http.requested, [])
+
+    def test_java_options_and_server_jar_are_configurable(self):
+        self.release(alpha="1")
+        self.write_command(
+            "java", JAVA.format(java=shutil.which("java")).replace("fabric-server-launch", "other")
+        )
+        result = self.start(JAVA_OPTIONS="-Xms1G -Xmx2G", SERVER_JAR="other.jar")
+        self.assert_started(result)
+        self.assertIn("server started: -Xms1G -Xmx2G -jar other.jar nogui", result.stdout)
+
+
+def sha256(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+if __name__ == "__main__":
+    unittest.main()
