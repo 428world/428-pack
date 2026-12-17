@@ -1,0 +1,99 @@
+# 428 Pack
+
+The mod packs for the 428 Minecraft network, defined with [packwiz](https://packwiz.infra.link). All packs use Fabric and the same Minecraft version. See [GLOSSARY.md](GLOSSARY.md) for the terms used here.
+
+| Pack | Folder | Used by |
+|---|---|---|
+| SMP | `packs/smp` | The 428 survival server |
+
+Each mod is a small text file in its pack's `mods` folder. The file links to the official download, so this repo contains no mod JARs.
+
+## Maintaining the packs
+
+### Install the tools
+
+You need:
+
+- [Go](https://go.dev/dl/), to install packwiz
+- Python 3.11 or later, Java 8 or later, and `curl`, to run the check
+
+packwiz has no tagged releases, so install the same commit that CI uses:
+
+```sh
+go install github.com/packwiz/packwiz@170b22d785959dda5876b54b7f16e1b807a57fb6
+```
+
+Go puts the command in `$(go env GOPATH)/bin`. Add that folder to your `PATH`, or set `PACKWIZ` to the full path of the command when you run the check.
+
+### Stable builds only
+
+Only add builds that their authors mark as releases. Never add an alpha, beta or release candidate, because it could damage worlds or break members' games.
+
+**packwiz does not follow this rule.** Both `add` and `update` choose the newest build, whatever its type. Check the build on the mod's Modrinth page or GitHub release each time. On Modrinth, choose the exact build by its version ID, which is shown on the version's page.
+
+### Add a mod
+
+Run packwiz commands inside the pack's folder:
+
+```sh
+cd packs/smp
+packwiz modrinth add --project-id <slug> --version-id <version ID>
+```
+
+packwiz offers to add any missing dependencies. It picks their newest builds, so check those too.
+
+Use Modrinth when the mod is there. 428 Carpet comes from its GitHub release:
+
+```sh
+packwiz github add 428world/428-carpet
+```
+
+Then add the mod's ID to the pack's expected list, such as `expected/smp.toml`. The ID is the `id` in the JAR's `fabric.mod.json`. If you do not know it, run the check: it names the extra mod.
+
+### Update a mod
+
+For a Modrinth mod, run the `add` command again with the new version ID. It replaces the old build.
+
+For 428 Carpet, run `packwiz update 428-carpet`. It only looks at releases made from the branch recorded in the mod's file, so run `packwiz github add` again when 428 Carpet moves to a new branch.
+
+### Remove a mod
+
+```sh
+packwiz remove <name>
+```
+
+The name is the mod's file name without `.pw.toml`. Remove the mod's ID from the expected list too.
+
+### Check your changes
+
+From the root of the repo, run:
+
+```sh
+python3 scripts/check.py
+```
+
+This builds the site that servers download from, installs each pack from it with the real packwiz-installer, and compares the installed mods with the expected list. It fails if a mod is missing or extra, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
+
+If you edit a pack file by hand, run `packwiz refresh` in the pack's folder to update its index.
+
+The same command runs on every pull request. Neither a pull request nor a merge publishes anything.
+
+### Add a pack
+
+1. Create `packs/<pack>` and run `packwiz init` in it.
+2. Add its mods.
+3. Add `expected/<pack>.toml` with the side to install (`client` or `server`) and the mod IDs.
+
+The check finds the pack by itself. Keep anything that is not pack content out of `packs`, because packwiz indexes every file it finds there.
+
+## Mods waiting for a stable build
+
+Add each mod to the packs shown once it has a stable build for the packs' Minecraft version.
+
+| Mod | Client | SMP | CMP | 26.4 build on 2026-12-17 |
+|---|---|---|---|---|
+| [Peek](https://modrinth.com/mod/peek) | Yes | Yes | Yes | Beta |
+| [ScalableLux](https://modrinth.com/mod/scalablelux) | Yes | Yes | Yes | Alpha |
+| [C2ME](https://modrinth.com/mod/c2me-fabric) | No | Yes | Yes | Alpha |
+| [WorldEdit](https://modrinth.com/mod/worldedit) | No | No | Yes | Beta |
+| [Mod Menu](https://modrinth.com/mod/modmenu) | Yes | No | No | Release candidate |
