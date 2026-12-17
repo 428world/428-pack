@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import tools  # noqa: E402
 
+SETTINGS = ("PACK_URL", "JAVA_OPTIONS", "SERVER_JAR", "SKIP_PACK_UPDATE")
 JAVA = """#!/bin/sh
 case " $* " in
 *" fabric-server-launch.jar "*)
@@ -115,7 +116,8 @@ class ServerStartTest(unittest.TestCase):
     def start(self, console="stop\n", **settings):
         self.http.requested.clear()
         environment = {
-            **os.environ,
+            # Settings of whoever runs the tests must not reach the script.
+            **{name: value for name, value in os.environ.items() if name not in SETTINGS},
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "PACK_URL": f"{self.url}/pack.toml",
             **settings,
@@ -221,6 +223,19 @@ class ServerStartTest(unittest.TestCase):
         self.half_install()
         self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
 
+    def test_detects_a_removed_mod_that_was_a_symlink(self):
+        self.release(alpha="1", beta="1")
+        self.assert_started(self.start())
+        mod = self.server / "mods" / "alpha-1.jar"
+        mod.rename(self.server / "alpha-1.jar")
+        mod.symlink_to("../alpha-1.jar")
+        # The update removes alpha, then fails to download the new beta.
+        self.release(beta="2")
+        (self.site / "beta-2.jar").rename(self.site / "away")
+        self.assert_not_started(self.start())
+        self.assertNotIn("alpha-1.jar", self.installed())
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
+
     def test_skips_the_install_once_the_mods_are_restored_from_a_backup(self):
         self.half_install()
         shutil.rmtree(self.server / "mods")
@@ -239,6 +254,14 @@ class ServerStartTest(unittest.TestCase):
         (self.site / "beta-1.jar").unlink()
         self.assert_not_started(self.start())
         self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"))
+
+    def test_does_not_skip_the_install_before_any_install_has_succeeded(self):
+        self.release(alpha="1")
+        (self.site / "pack.toml").unlink()
+        result = self.start()
+        self.assert_not_started(result, "could not install the pack", "never been installed")
+        self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "never been installed")
 
     def test_does_not_start_without_a_pack_url(self):
         self.assert_not_started(self.start(PACK_URL=""), "PACK_URL")
