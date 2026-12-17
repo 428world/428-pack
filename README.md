@@ -6,6 +6,7 @@ The mod packs for the 428 Minecraft network, defined with [packwiz](https://pack
 |---|---|---|
 | Client | `packs/client` | Members, on both SMP and CMP |
 | SMP | `packs/smp` | The 428 survival server |
+| CMP | `packs/cmp` | The 428 creative server |
 
 Each mod is a small text file in its pack's `mods` folder. The file links to the official download, so this repo contains no mod JARs.
 
@@ -66,6 +67,12 @@ Some client mods only work with certain versions of each other. Update each grou
 
 The check does not compare these version requirements. Read them in the `depends` and `breaks` parts of each JAR's `fabric.mod.json`, or start the game with the pack installed.
 
+### Keep shared mods the same
+
+A mod that is in several packs must be the same build in each. When you update a shared mod, update it in every pack that has it, in the same pull request. The check fails if a build differs, and names the mod and the packs.
+
+All packs must also have the same `version`, and the same Minecraft and loader versions, in their `pack.toml`.
+
 ### Remove a mod
 
 ```sh
@@ -82,7 +89,9 @@ From the root of the repo, run:
 python3 scripts/check.py
 ```
 
-This builds the site that servers download from, installs each pack from it with the real packwiz-installer, and compares the installed mods with the expected list. It fails if a mod is missing or extra, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
+This builds the site that servers download from, installs each pack from it with the real packwiz-installer, and compares the installed mods with the expected list. It fails if a mod is missing or extra, a shared mod or a version differs between packs, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
+
+A mod with the wrong side also counts as extra, because packwiz-installer skips it. The `side` in its file must be `both` or the side the pack is installed for.
 
 If you edit a pack file by hand, run `packwiz refresh` in the pack's folder to update its index.
 

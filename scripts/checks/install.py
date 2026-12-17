@@ -1,5 +1,9 @@
-"""Installs each pack with packwiz-installer and compares the mods with expected/<pack>.toml."""
+"""Installs each pack with packwiz-installer and checks the mods that end up installed.
 
+They must match expected/<pack>.toml, and a mod in several packs must be the same build in each.
+"""
+
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -22,24 +26,28 @@ def run(site: Site) -> list[str]:
         for path in sorted(EXPECTED_DIR.glob("*.toml"))
         if path.stem not in names
     ]
+    builds = {}
     for pack in site.packs:
-        found = check_pack(site, pack)
+        found, builds[pack.name] = check_pack(site, pack)
         print(f"{pack.name}: {'failed' if found else 'ok'}", flush=True)
         problems += [f"{pack.name}: {problem}" for problem in found]
-    return problems
+    return problems + differing_builds(builds)
 
 
-def check_pack(site: Site, pack: Pack) -> list[str]:
+def check_pack(site: Site, pack: Pack) -> tuple[list[str], dict[str, str]]:
+    """The problems found, and the installed build of each mod by mod ID."""
     expected_file = EXPECTED_DIR / f"{pack.name}.toml"
     if not expected_file.exists():
-        return [f"expected/{pack.name}.toml is missing"]
+        return [f"expected/{pack.name}.toml is missing"], {}
     expected = read_toml(expected_file)
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
         failure = install(site.pack_url(pack), expected["side"], folder)
         if failure:
-            return [failure]
-        return compare(Counter(expected["mods"]), folder)
+            return [failure], {}
+        problems = compare(Counter(expected["mods"]), folder)
+        problems += skipped(site.folder / pack.name, expected["side"], folder)
+        return problems, installed_builds(folder)
 
 
 def install(pack_url: str, side: str, folder: Path) -> str | None:
@@ -81,6 +89,41 @@ def compare(expected: Counter, folder: Path) -> list[str]:
             installed[mod] += 1
     problems += [f"missing mod: {mod}" for mod in (expected - installed).elements()]
     problems += [f"extra mod: {mod}" for mod in (installed - expected).elements()]
+    return problems
+
+
+def skipped(served: Path, side: str, folder: Path) -> list[str]:
+    """Mods in the pack that packwiz-installer left out, which it does without an error."""
+    problems = []
+    for entry in read_toml(served / "index.toml").get("files", []):
+        if not entry.get("metafile"):
+            continue
+        mod = read_toml(served / entry["file"])
+        if not (folder / entry["file"]).with_name(mod["filename"]).exists():
+            problems.append(
+                f"extra mod: {mod['name']} ({entry['file']}) is not installed on the {side} side, "
+                f"because its side is {mod.get('side', 'not set')}"
+            )
+    return problems
+
+
+def installed_builds(folder: Path) -> dict[str, str]:
+    """Each installed mod's file name and hash, by mod ID."""
+    return {
+        mod: f"{path.name} (SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()[:12]})"
+        for path in sorted((folder / "mods").glob("*"))
+        if (mod := mod_id(path))
+    }
+
+
+def differing_builds(builds: dict[str, dict[str, str]]) -> list[str]:
+    """Shared mods that are not the same build in every pack that has them."""
+    problems = []
+    for mod in sorted({mod for mods in builds.values() for mod in mods}):
+        shared = {pack: mods[mod] for pack, mods in builds.items() if mod in mods}
+        if len(set(shared.values())) > 1:
+            listed = ", ".join(f"{pack} has {build}" for pack, build in shared.items())
+            problems.append(f"shared mod differs between packs: {mod}: {listed}")
     return problems
 
 
