@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Builds the site, then runs every check in scripts/checks/ against it.
 
-Usage: python3 scripts/check.py
+Usage: python3 scripts/check.py [--site <folder>]
+
+With --site, the site is built in that folder and kept, so that a release can
+publish the same files that the packs were installed from.
 
 A check is a module with a function `run(site: Site) -> list[str]` that returns
 the problems it found. Modules are discovered, so adding a file adds a check.
 """
 
+import argparse
 import functools
 import importlib
 import pkgutil
@@ -28,10 +32,13 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Build the site and check every pack.")
+    parser.add_argument("--site", type=Path, help="build in this empty or missing folder and keep it")
+    kept_folder = parser.parse_args().site
     problems = []
     try:
         with tempfile.TemporaryDirectory() as temporary:
-            folder = Path(temporary) / "site"
+            folder = kept_folder or Path(temporary) / "site"
             packs = build_site(folder)
             handler = functools.partial(QuietHandler, directory=folder)
             with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
