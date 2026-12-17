@@ -225,10 +225,15 @@ If a later step failed, for example during a GitHub outage, select **Re-run fail
 
 Re-running an older release stops once a newer one is published or its site is live. To undo a release, release the older mods under a new, higher version.
 
-If you give up on a failed release, look at the `publish-site` job in its workflow run. Check every attempt, if you ran it again:
+If you give up on a failed release, first find out whether it is live. Look at every attempt of the `publish-site` job in its workflow run:
 
-- **If the job never started, or failed every time**, open the SMP pack's [URL](#pack-urls) at least 10 minutes after the last attempt and look at the `version`. If it is not the failed version, delete the draft under **Releases**. If it is, the release is live, so do what the next point says.
-- **If the job succeeded**, the release is live, even if the URL still shows the old version: it can take about 10 minutes to change. SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so if the failed release changed the Minecraft or loader version, edit the notes to say that it changed back.
+- If an attempt succeeded, the release is live, even if the packs' [URLs](#pack-urls) still show the old version.
+- If no attempt succeeded, wait 10 minutes after the last one, then open the SMP pack's URL. The release is live only if `version` is the failed version.
+
+Then:
+
+- **If it is not live**, delete the draft under **Releases**.
+- **If it is live**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so if the failed release changed the Minecraft or loader version, edit the notes to say that it changed back.
 
 ### Pack URLs
 
@@ -333,7 +338,7 @@ The script refuses this setting if there is no installed pack to start with. If 
 
 The script compares the mods with a list it made before the failed install, in `.packwiz/mods-before`. If you restored an older backup or changed the mods yourself, they do not match that list. Delete the file only if you are sure that the mods belong together.
 
-**If the script could not delete a mod that left the pack**, the console names the file. Make sure that the script can change the `mods` folder, or delete the file yourself, then start again.
+**If the script could not delete a mod that left the pack**, the console names the file. Make sure that the script can change the `mods` folder, or delete the file yourself, then start again. Until then, `SKIP_PACK_UPDATE` starts with the mods of the previous release, unless the install changed other mods.
 
 ## Mods waiting for a stable build
 

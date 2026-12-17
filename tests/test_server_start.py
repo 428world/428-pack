@@ -300,6 +300,25 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertIn("beta-1.jar", self.installed())
 
+    def test_keeps_a_mod_that_replaces_one_that_could_not_be_deleted(self):
+        self.release(alpha="1", beta="1")
+        self.assert_started(self.start())
+        self.release(alpha="1")
+        mods = self.server / "mods"
+        mods.chmod(0o555)
+        self.addCleanup(mods.chmod, 0o755)
+        self.assert_not_started(self.start(), "could not delete")
+        mods.chmod(0o755)
+        (mods / "beta-1.jar").write_text("not from the pack")
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-1.jar", "beta-1.jar"])
+
+    def test_does_not_start_with_an_unreadable_record_of_the_installed_mods(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        (self.server / "packwiz.json").write_text("{")
+        self.assert_not_started(self.start(), "packwiz.json")
+
     def test_does_not_start_without_a_pack_url(self):
         self.assert_not_started(self.start(PACK_URL=""), "PACK_URL")
 
