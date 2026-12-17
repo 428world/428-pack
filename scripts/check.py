@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the site, then runs every check in scripts/checks/ against it.
+"""Builds the site, then runs every check in scripts/checks/, which includes the unit tests.
 
 Usage: python3 scripts/check.py [--site <folder>]
 
