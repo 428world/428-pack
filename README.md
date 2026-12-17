@@ -339,15 +339,3 @@ The script refuses this setting if there is no installed pack to start with. If 
 The script compares the mods with a list it made before the failed install, in `.packwiz/mods-before`. If you restored an older backup or changed the mods yourself, they do not match that list. Delete the file only if you are sure that the mods belong together.
 
 **If the script could not delete a mod that left the pack**, the console names the file. Make sure that the script can change the `mods` folder, or delete the file yourself, then start again. Until then, `SKIP_PACK_UPDATE` starts with the mods of the previous release, unless the install changed other mods.
-
-## Mods waiting for a stable build
-
-Add each mod to the packs shown once it has a stable build for the packs' Minecraft version.
-
-| Mod | Client | SMP | CMP | 26.4 build on 2026-12-17 |
-|---|---|---|---|---|
-| [Peek](https://modrinth.com/mod/peek) | Yes | Yes | Yes | Beta |
-| [ScalableLux](https://modrinth.com/mod/scalablelux) | Yes | Yes | Yes | Alpha |
-| [C2ME](https://modrinth.com/mod/c2me-fabric) | No | Yes | Yes | Alpha |
-| [WorldEdit](https://modrinth.com/mod/worldedit) | No | No | Yes | Beta |
-| [Mod Menu](https://modrinth.com/mod/modmenu) | Yes | No | No | Release candidate |
