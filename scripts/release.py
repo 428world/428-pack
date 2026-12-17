@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tomllib
 
-from packs import ROOT, Pack, PackError, discover
+from packs import ROOT, Pack, PackError, differing_versions, discover
 
 TAG = re.compile(r"v(?P<version>[0-9]+\.[0-9]+\.[0-9]+)\+(?P<minecraft>[0-9A-Za-z.-]+)")
 
@@ -39,7 +39,7 @@ def check_tag(tag: str, packs: list[Pack]) -> None:
 def previous_release(tag: str, released: list[str]) -> str | None:
     """The highest release, which must be older than the tag.
 
-    The site serves one release, so publishing an older one would downgrade everybody.
+    The site serves one release, so publishing an older one would give everybody older mods.
     """
     releases = [name for name in released if TAG.fullmatch(name)]
     if not releases:
@@ -54,16 +54,16 @@ def version_number(tag: str) -> tuple[int, ...]:
     return tuple(int(part) for part in TAG.fullmatch(tag)["version"].split("."))
 
 
-def packs_at(tag: str) -> list[dict]:
-    """The contents of every pack.toml at a tag."""
+def packs_at(tag: str) -> dict[str, dict]:
+    """The contents of every pack.toml at a tag, by pack name."""
     ref = f"refs/tags/{tag}"
     try:
         files = git("ls-tree", "-r", "--name-only", ref, "packs/").splitlines()
-        return [
-            tomllib.loads(git("show", f"{ref}:{file}"))
+        return {
+            file.split("/")[1]: tomllib.loads(git("show", f"{ref}:{file}"))
             for file in files
             if re.fullmatch(r"packs/[^/]+/pack\.toml", file)
-        ]
+        }
     except (subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
         detail = getattr(error, "stderr", None) or error
         raise PackError(
@@ -78,15 +78,21 @@ def git(*arguments: str) -> str:
     ).stdout
 
 
-def shared_versions(packs: list[dict]) -> dict[str, str]:
-    """The Minecraft and loader versions, which are the same in every pack."""
-    shared = {}
-    for key, name in (("minecraft", "Minecraft"), ("fabric", "Fabric loader")):
-        found = {str(pack.get("versions", {}).get(key)) for pack in packs}
-        if len(found) != 1:
-            raise PackError(f"The packs have different {name} versions: {', '.join(sorted(found))}")
-        shared[name] = found.pop()
-    return shared
+def shared_versions(packs: dict[str, dict]) -> dict[str, str]:
+    """The Minecraft and loader versions, which must be the same in every pack."""
+    problems = differing_versions(packs) if packs else ["There are no packs"]
+    if problems:
+        raise PackError("\n".join(problems))
+    versions = next(iter(packs.values())).get("versions", {})
+    return {"Minecraft": versions.get("minecraft"), "Fabric loader": versions.get("fabric")}
+
+
+def prepare(tag: str, released: list[str]) -> str:
+    """Check a tag against the packs and the earlier releases, and return the release notes."""
+    packs = discover()
+    check_tag(tag, packs)
+    previous = previous_release(tag, released)
+    return release_notes(shared_versions({pack.name: pack.metadata() for pack in packs}), previous)
 
 
 def release_notes(current: dict[str, str], previous: str | None) -> str:
@@ -130,14 +136,10 @@ def main() -> int:
     )
     arguments = parser.parse_args()
     try:
-        packs = discover()
-        check_tag(arguments.tag, packs)
-        previous = previous_release(arguments.tag, arguments.released)
-        notes = release_notes(shared_versions([pack.metadata() for pack in packs]), previous)
+        print(prepare(arguments.tag, arguments.released))
     except PackError as error:
         print(error, file=sys.stderr)
         return 1
-    print(notes)
     return 0
 
 

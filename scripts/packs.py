@@ -34,3 +34,18 @@ def discover() -> list[Pack]:
     if not packs:
         raise PackError(f"No packs found in {PACKS_DIR}")
     return packs
+
+
+def differing_versions(packs: dict[str, dict]) -> list[str]:
+    """Pack, Minecraft and loader versions that differ, given each pack's metadata by name."""
+    declared = {
+        name: {"pack": metadata.get("version"), **metadata.get("versions", {})}
+        for name, metadata in packs.items()
+    }
+    problems = []
+    for kind in sorted({kind for versions in declared.values() for kind in versions}):
+        values = {name: versions.get(kind) for name, versions in declared.items()}
+        if len(set(values.values())) > 1:
+            listed = ", ".join(f"{name} has {value or 'none'}" for name, value in values.items())
+            problems.append(f"{kind} version differs between packs: {listed}")
+    return problems

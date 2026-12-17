@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""The GitHub Release steps of the release workflow. Needs gh, signed in to this repo.
+
+Usage:
+  python3 scripts/github_release.py notes <tag>           print the release notes
+  python3 scripts/github_release.py draft <tag> <folder>  save a draft release
+  python3 scripts/github_release.py check <tag>           stop if a newer release is published
+  python3 scripts/github_release.py publish <tag>         publish the draft
+
+"Re-run failed jobs" does not repeat the jobs that succeeded, even days later. So each step looks
+up the published releases again, and can be repeated after a failure. Drafts are never counted as
+releases. <folder> has the notes in notes.md and the files to attach in assets.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from packs import PackError
+from release import prepare, previous_release
+
+
+def print_notes(tag: str) -> None:
+    print(prepare(tag, published_tags()))
+
+
+def save_draft(tag: str, folder: Path) -> None:
+    # This also protects a published release with this tag from being deleted below.
+    previous_release(tag, published_tags())
+    # gh would add a second draft, and a draft from a failed attempt can lack files.
+    for release in list_releases():
+        if release["isDraft"] and release["tagName"] == tag:
+            gh("release", "delete", tag, "--yes")
+    assets = sorted(str(path) for path in (folder / "assets").iterdir())
+    notes = str(folder / "notes.md")
+    options = ["--draft", "--verify-tag", "--title", tag, "--notes-file", notes]
+    gh("release", "create", tag, *options, *assets)
+
+
+def check_not_replaced(tag: str) -> None:
+    """Stop if publishing this tag would replace a newer release.
+
+    The tag itself may be published already, so that its last steps can be repeated.
+    """
+    previous_release(tag, [name for name in published_tags() if name != tag])
+
+
+def publish_draft(tag: str) -> None:
+    check_not_replaced(tag)
+    # Without --verify-tag, GitHub would recreate a deleted tag from the newest commit on main.
+    gh("release", "edit", tag, "--tag", tag, "--verify-tag", "--draft=false", "--latest")
+
+
+def published_tags() -> list[str]:
+    return [release["tagName"] for release in list_releases() if not release["isDraft"]]
+
+
+def list_releases() -> list[dict]:
+    return json.loads(gh("release", "list", "--limit", "1000", "--json", "tagName,isDraft"))
+
+
+def gh(*arguments: str) -> str:
+    result = subprocess.run(["gh", *arguments], capture_output=True, encoding="utf-8")
+    if result.returncode != 0:
+        command = " ".join(arguments[:2])
+        raise PackError(f"gh {command} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run a GitHub Release step of a release.")
+    steps = parser.add_subparsers(dest="step", required=True)
+    for name, run in (
+        ("notes", print_notes),
+        ("draft", save_draft),
+        ("check", check_not_replaced),
+        ("publish", publish_draft),
+    ):
+        step = steps.add_parser(name)
+        step.set_defaults(run=run)
+        step.add_argument("tag", help="the version tag, such as v1.0.0+26.4")
+        if run is save_draft:
+            step.add_argument("folder", type=Path, help="has notes.md and assets")
+    arguments = vars(parser.parse_args())
+    del arguments["step"]
+    run = arguments.pop("run")
+    try:
+        run(**arguments)
+    except PackError as error:
+        print(error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
