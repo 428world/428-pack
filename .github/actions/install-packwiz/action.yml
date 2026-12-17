@@ -1,0 +1,13 @@
+name: Install packwiz
+description: Builds the pinned packwiz commit and adds it to PATH.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # packwiz has no tagged releases. Keep this commit the same as in the README.
+        PACKWIZ_COMMIT: 170b22d785959dda5876b54b7f16e1b807a57fb6
+      run: |
+        GOBIN="$RUNNER_TEMP/packwiz-bin" go install "github.com/packwiz/packwiz@$PACKWIZ_COMMIT"
+        echo "$RUNNER_TEMP/packwiz-bin" >> "$GITHUB_PATH"
