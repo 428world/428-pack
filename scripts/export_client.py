@@ -44,7 +44,7 @@ def export_mrpack(site_folder: Path, destination: Path) -> Path:
         output = f"{result.stdout}{result.stderr}"
         if result.returncode != 0:
             raise PackError(f"packwiz could not export the Client pack:\n{output}")
-        problems = compare(copy, exported)
+        problems = mrpack_problems(copy, exported)
         if problems:
             raise PackError(f"Incomplete .mrpack: {'; '.join(problems)}\n{output}")
         destination.mkdir(parents=True, exist_ok=True)
@@ -52,7 +52,7 @@ def export_mrpack(site_folder: Path, destination: Path) -> Path:
     return target
 
 
-def compare(pack: Pack, mrpack: Path) -> list[str]:
+def mrpack_problems(pack: Pack, mrpack: Path) -> list[str]:
     """Compare an .mrpack with its pack, because packwiz succeeds even if it skips a mod."""
     expected = {
         f"mods/{read_toml(path)['filename']}" for path in pack.path.glob("mods/*.pw.toml")

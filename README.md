@@ -12,7 +12,7 @@ Each mod is a small text file in its pack's `mods` folder. The file links to the
 
 ## Installing the Client pack
 
-The Client pack has the mods recommended for playing on SMP and CMP. **It is not required.** You can join both servers with an unmodified Minecraft client.
+The Client pack has the mods recommended for playing on SMP and CMP. **It is not required.** A vanilla client, which is an unmodified Minecraft client, can always join both.
 
 Download the file for your launcher from the [latest release](https://github.com/428world/428-pack/releases/latest):
 
@@ -126,13 +126,13 @@ From the root of the repo, run:
 python3 scripts/check.py
 ```
 
-This builds the site that servers download from, installs each pack from it with the real packwiz-installer, and compares the installed mods with the expected list. It fails if a mod is missing or extra, a shared mod or a version differs between packs, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
+This builds the site that packs are downloaded from, installs each pack from it with the real packwiz-installer, and compares the installed mods with the expected list. It also runs the unit tests of the scripts. It fails if a mod is missing, extra or optional, a shared mod or a version differs between packs, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
 
 A mod with the wrong side also counts as extra, because packwiz-installer skips it. The `side` in its file must be `both` or the side the pack is installed for.
 
 If you edit a pack file by hand, run `packwiz refresh` in the pack's folder to update its index.
 
-The same command runs on every pull request. Neither a pull request nor a merge publishes anything.
+The same command runs on every pull request and before each release is published. Neither a pull request nor a merge publishes anything.
 
 ### Export the Client pack
 
@@ -154,9 +154,13 @@ The Prism instance uses the released pack's URL, so before the first release it 
 
 ### Update packwiz-installer
 
-Members run packwiz-installer and its bootstrap at every launch, so both are pinned by version and SHA-256 in `scripts/tools.py`, and both are in the Prism instance. The instance never downloads a newer one by itself. Members who already have an instance keep its version until they import the instance again.
+Members run packwiz-installer and its bootstrap at every launch, so both are pinned by version and SHA-256, and both are in the Prism instance. The instance never downloads a newer one by itself. Members who already have an instance keep its version until they import the instance again.
 
-If you change a version, update `licenses/packwiz.txt` too. It goes in the instance because the licenses require their notices to be included.
+To change a version, edit all of these in one pull request:
+
+- `scripts/tools.py`: the URL and SHA-256 that the check and the Prism instance use.
+- `server/start.sh`: the same URL and SHA-256, for SMP and CMP. The check fails if they differ from `scripts/tools.py`. After the release, download the script again in [SMP and CMP](#running-smp-and-cmp), because installing a pack does not replace it.
+- `licenses/packwiz.txt`: the license notices. They go in the instance because the licenses require it.
 
 ### Add a pack
 
@@ -201,18 +205,27 @@ If several apply, raise the highest part only and set the lower parts to 0.
    git push origin v1.1.0+26.4
    ```
 
-The release workflow checks the tag, runs the full check, publishes the site it checked, and creates the GitHub Release with the two Client pack files. The notes flag any change of Minecraft or loader version.
+The release workflow then does the following, in this order:
+
+1. Checks the tag and runs the full check.
+2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version.
+3. Publishes the site it checked. SMP, CMP and Prism members get the new mods from now on.
+4. Publishes the draft and marks it as the latest release.
 
 The workflow stops before it publishes anything if:
 
 - The tag has the wrong form, or disagrees with the version or Minecraft version of any pack.
 - The packs use different loader versions.
-- The tag is not newer than every earlier release.
+- The tag is not newer than every published release. Drafts do not count.
 - The check fails.
 
-Fix the problem in a pull request, then release it under the next version. If only publishing failed, for example during a GitHub outage, re-run the failed jobs.
+Fix the problem in a pull request, then release it under the next version.
 
-To undo a release, release the older mods under a new, higher version. Do not re-run the workflow of an older release.
+If a later step failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, select **Re-run all jobs** to make it again. If the site was already published, do this before you release another version, because the draft does not yet block an older one.
+
+Re-running an older release stops once a newer one is published. To undo a release, release the older mods under a new, higher version.
+
+If you give up on a failed release, delete its draft under **Releases**.
 
 ### Pack URLs
 
@@ -233,18 +246,18 @@ A repo admin does this before the first release:
 
 ## Running SMP and CMP
 
-SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the server. The script installs the latest release of the server's pack, then starts Fabric. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods.
+SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, then starts Fabric. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods.
 
 > [!WARNING]
-> Any server start can change mods, including a restart after a crash or a reboot. Make automatic backups of the world, for example with an MCDReforged backup plugin, and keep copies outside the server's disk.
+> Any start of SMP or CMP can change its mods, including a restart after a crash or a reboot. Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`.
 
 The commands below run inside the container, in the server folder: `/mcdr/server`, unless you changed `working_directory` in MCDReforged's `config.yml`.
 
-### Switch a server to its pack
+### Switch SMP or CMP to its pack
 
 Do this once for SMP and once for CMP.
 
-1. Stop the server and **back up the world**.
+1. Stop SMP or CMP and **back up its world**.
 2. Move every mod JAR out of the mods folder. packwiz-installer never removes a mod that it did not install, so a leftover mod would be there twice.
 
    ```sh
@@ -259,7 +272,7 @@ Do this once for SMP and once for CMP.
    curl -fLO https://raw.githubusercontent.com/428world/428-pack/v1.0.0+26.4/server/start.sh
    ```
 
-   A pack update does not update this script. Download it again if a later release changes it.
+   Installing a release does not replace this script. Download it again if a later release changes it.
 5. In MCDReforged's `config.yml`, set the start command and these settings. Use `smp` or `cmp` in the URL:
 
    ```yaml
@@ -270,9 +283,9 @@ Do this once for SMP and once for CMP.
      JAVA_OPTIONS: -Xms4G -Xmx8G
    ```
 
-   `JAVA_OPTIONS` sets the server's memory and any other Java options. Without it, the server gets 4 GB. The comments in the script list every setting. You can also set them as environment variables of the container, but `config.yml` wins if a setting is in both.
+   `JAVA_OPTIONS` sets the Minecraft server's memory and any other Java options. Without it, the Minecraft server gets 4 GB. The comments in the script list every setting. You can also set them as environment variables of the container, but `config.yml` wins if a setting is in both.
 6. [Supply the Velocity forwarding secret](#supply-the-velocity-forwarding-secret).
-7. Start the server. On a new server, Minecraft stops the first time and asks you to accept [its EULA](https://aka.ms/MinecraftEULA). Read it, and accept it yourself in `eula.txt`.
+7. Start SMP or CMP. On a new install, Minecraft stops the first time and asks you to accept [its EULA](https://aka.ms/MinecraftEULA). Read it, and accept it yourself in `eula.txt`.
 
 ### Install the Fabric server
 
@@ -285,7 +298,7 @@ java -jar fabric-installer-1.1.2.jar server -mcversion 26.4 -loader 0.20.1 -down
 
 This creates `fabric-server-launch.jar`, which the start script runs, and `server.jar`. It does not touch the world or the mods.
 
-**When a release changes the Minecraft or loader version, do this by hand before you restart the server.** The release notes flag such a release. Stop the server, back up the world, run the installer with the new versions, then start the server. Until you are ready, set [`SKIP_PACK_UPDATE`](#if-the-server-does-not-start): any restart without it, even after a crash, would install mods made for the new versions.
+**When a release changes the Minecraft or loader version, do this by hand before you restart SMP or CMP.** The release notes flag such a release. For each of the two, stop it, back up the world, run the installer with the new versions, then start it. Until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start): any restart without it, even after a crash, would install mods made for the new versions.
 
 ### Supply the Velocity forwarding secret
 
@@ -296,19 +309,24 @@ FabricProxy-Lite needs the same forwarding secret as the Velocity proxy. Never c
 
 If both are set, the file wins. Either one overrides `secret` in `config/FabricProxy-Lite.toml`.
 
-### If the server does not start
+### If SMP or CMP does not start
 
-If the pack cannot be installed, the script does not start the server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
+If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
-To start without updating, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
+To start with the mods that are already installed, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
 
 ```yaml
   SKIP_PACK_UPDATE: "1"
 ```
 
-The server starts with the mods that are already in the mods folder. Remove the setting after the outage, or the server never updates again.
+Remove the setting after the outage, or SMP or CMP never installs a release again.
 
-If the failed start had already downloaded or deleted some mods, the folder holds a mix of two releases. The console shows each one as `Downloaded` or `Deleted`. In that case, restore `mods` and `packwiz.json` from a backup before you skip the update.
+**If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
+
+- Remove `SKIP_PACK_UPDATE` and start again, so that the install can finish. It only downloads what is missing.
+- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then start with `SKIP_PACK_UPDATE`.
+
+The script compares the mods with a list it made before the failed install, in `.packwiz/mods-before`. If you restored an older backup or changed the mods yourself, they do not match that list. Delete the file only if you are sure that the mods belong together.
 
 ## Mods waiting for a stable build
 

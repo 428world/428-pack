@@ -5,7 +5,6 @@ They must match expected/<pack>.toml, and a mod in several packs must be the sam
 
 import hashlib
 import json
-import subprocess
 import tempfile
 import zipfile
 from collections import Counter
@@ -16,7 +15,6 @@ from packs import ROOT, Pack, read_toml
 from site_under_test import Site
 
 EXPECTED_DIR = ROOT / "expected"
-TIMEOUT_SECONDS = 600
 
 
 def run(site: Site) -> list[str]:
@@ -45,8 +43,8 @@ def check_pack(site: Site, pack: Pack) -> tuple[list[str], dict[str, str]]:
         failure = install(site.pack_url(pack), expected["side"], folder)
         if failure:
             return [failure], {}
-        problems = compare(Counter(expected["mods"]), folder)
-        problems += skipped(site.folder / pack.name, expected["side"], folder)
+        problems = mod_list_problems(Counter(expected["mods"]), folder)
+        problems += mods_not_always_installed(site.folder / pack.name, expected["side"], folder)
         return problems, installed_builds(folder)
 
 
@@ -58,24 +56,11 @@ def install(pack_url: str, side: str, folder: Path) -> str | None:
         "--bootstrap-main-jar", str(tools.download(tools.INSTALLER)),
         "--no-gui", "--side", side, pack_url,
     ]
-    try:
-        result = subprocess.run(
-            command,
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        return f"install took longer than {TIMEOUT_SECONDS} seconds"
-    if result.returncode != 0:
-        return f"install failed with exit code {result.returncode}:\n{result.stdout}"
-    return None
+    return tools.run_installer(command, folder, "install")
 
 
-def compare(expected: Counter, folder: Path) -> list[str]:
+def mod_list_problems(expected: Counter, folder: Path) -> list[str]:
+    """Installed mods that are missing or extra, and files that are not mods."""
     installed = Counter()
     problems = []
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
@@ -92,14 +77,19 @@ def compare(expected: Counter, folder: Path) -> list[str]:
     return problems
 
 
-def skipped(served: Path, side: str, folder: Path) -> list[str]:
-    """Mods in the pack that packwiz-installer left out, which it does without an error."""
+def mods_not_always_installed(served: Path, side: str, folder: Path) -> list[str]:
+    """Mods that players can turn off, or that packwiz-installer skipped without an error."""
     problems = []
     for entry in read_toml(served / "index.toml").get("files", []):
         if not entry.get("metafile"):
             continue
         mod = read_toml(served / entry["file"])
-        if not (folder / entry["file"]).with_name(mod["filename"]).exists():
+        if mod.get("option", {}).get("optional"):
+            problems.append(
+                f"optional mod: {mod['name']} ({entry['file']}). Every mod must always be "
+                "installed, so remove the [option] section from that file"
+            )
+        elif not (folder / entry["file"]).with_name(mod["filename"]).exists():
             problems.append(
                 f"extra mod: {mod['name']} ({entry['file']}) is not installed on the {side} side, "
                 f"because its side is {mod.get('side', 'not set')}"

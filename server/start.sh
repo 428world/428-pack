@@ -7,10 +7,13 @@
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
 #   SERVER_JAR        JAR that starts the Fabric server. Default: fabric-server-launch.jar
 #   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed.
+#                     Refused while a failed install has changed only some of them.
 set -eu
 
 tools=.packwiz
 github=https://github.com/packwiz
+# The mods as they were before an install that has not succeeded yet.
+mods_before=$tools/mods-before
 
 say() {
     echo "[start.sh] $*"
@@ -18,8 +21,22 @@ say() {
 
 stop() {
     say "Server not started: $*"
-    say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
+    if half_installed; then
+        say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
+        say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
+    else
+        rm -f "$mods_before"
+        say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
+    fi
     exit 1
+}
+
+list_mods() {
+    [ ! -d mods ] || find mods -type f -name '*.jar' -exec sha256sum {} + | sort
+}
+
+half_installed() {
+    [ -f "$mods_before" ] && [ "$(list_mods)" != "$(cat "$mods_before")" ]
 }
 
 has_sha256() {
@@ -45,14 +62,19 @@ install_pack() {
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
     say "Installing the pack from $PACK_URL"
+    # A record that is already there is from an earlier failure, when the mods were last complete.
+    [ -f "$mods_before" ] || list_mods >"$mods_before"
     # The installer must not read the console commands meant for the server.
     java -jar "$tools/packwiz-installer-bootstrap.jar" \
         --bootstrap-no-update --bootstrap-main-jar "$tools/packwiz-installer.jar" \
         --no-gui --side server "$PACK_URL" </dev/null ||
         stop "could not install the pack. The reason is in the lines above."
+    rm -f "$mods_before"
 }
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
+    ! half_installed || stop "SKIP_PACK_UPDATE is 1, but the last install did not finish"
+    rm -f "$mods_before"
     say "SKIP_PACK_UPDATE is 1, so the mods are not updated"
 else
     install_pack

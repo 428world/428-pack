@@ -147,7 +147,10 @@ class ReleaseTest(unittest.TestCase):
     def test_stops_when_packs_have_different_loader_versions(self):
         self.write_pack("smp")
         self.write_pack("cmp", fabric="0.21.0")
-        self.assert_stops(self.release("v1.0.0+26.4"), "different Fabric loader versions")
+        self.assert_stops(
+            self.release("v1.0.0+26.4"),
+            "fabric version differs between packs: cmp has 0.21.0, smp has 0.20.1",
+        )
 
 
 if __name__ == "__main__":
