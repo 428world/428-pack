@@ -2,6 +2,8 @@
 
 Only gh is replaced. The replacement keeps releases in a file and behaves like gh 2 does: several
 drafts can have one tag, published releases cannot, and view, edit and delete find either kind.
+It keeps the deployments of the site in a second file. GitHub lists the newest deployment first, and
+the newest state of each first. A successful one becomes inactive when a newer one succeeds.
 """
 
 import json
@@ -27,6 +29,19 @@ def fail(message):
 
 if os.environ.get("GH_FAILS") == command[1]:
     fail("HTTP 503: Service Unavailable")
+if sys.argv[1] == "api":
+    deployments = json.loads(pathlib.Path(os.environ["GH_DEPLOYMENTS"]).read_text())
+    path = sys.argv[2]
+    if os.environ.get("GH_FAILS") == "api":
+        fail("HTTP 503: Service Unavailable")
+    if path.startswith("repos/{{owner}}/{{repo}}/deployments?environment=github-pages"):
+        listed = [{{"id": i, "ref": d["ref"]}} for i, d in enumerate(deployments)]
+        print(json.dumps(listed[::-1]))
+    else:
+        number = int(path.removeprefix("repos/{{owner}}/{{repo}}/deployments/").split("/")[0])
+        assert path.split("?")[0].endswith("/statuses")
+        print(json.dumps([{{"state": s}} for s in deployments[number]["states"]]))
+    sys.exit()
 flags = [a for a in arguments if a.startswith("-")]
 if command == ["release", "list"]:
     assert "--json" in flags
@@ -72,6 +87,8 @@ class GitHubReleaseTest(unittest.TestCase):
         (self.bin / "gh").chmod(0o755)
         self.state = self.folder / "releases.json"
         self.state.write_text("[]")
+        self.deployments = self.folder / "deployments.json"
+        self.deployments.write_text("[]")
 
         self.repo = self.folder / "repo"
         shutil.copytree(
@@ -106,6 +123,7 @@ class GitHubReleaseTest(unittest.TestCase):
                 **os.environ,
                 "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                 "GH_STATE": str(self.state),
+                "GH_DEPLOYMENTS": str(self.deployments),
                 "GH_FAILS": fails,
             },
         )
@@ -130,9 +148,22 @@ class GitHubReleaseTest(unittest.TestCase):
             (folder / "assets" / name).touch()
         return str(folder)
 
+    def deploy(self, tag, state="success"):
+        """The publish-site job, which checks the tag while its own deployment is in progress."""
+        earlier = json.loads(self.deployments.read_text())
+        running = {"ref": tag, "states": ["in_progress"]}
+        self.deployments.write_text(json.dumps([*earlier, running]))
+        self.step("check", tag)
+        if state == "success":
+            for deployment in earlier:
+                if deployment["states"][0] == "success":
+                    deployment["states"].insert(0, "inactive")
+        running["states"].insert(0, state)
+        self.deployments.write_text(json.dumps([*earlier, running]))
+
     def release(self, tag):
         self.step("draft", tag, self.build(tag))
-        self.step("check", tag)
+        self.deploy(tag)
         self.step("publish", tag)
 
     def releases(self):
@@ -169,6 +200,34 @@ class GitHubReleaseTest(unittest.TestCase):
                 self.assert_stops(self.run_script(*arguments), message)
         self.assertEqual(self.published(), [newer])
         self.assertEqual(self.latest(), [newer])
+
+    def test_an_older_release_does_not_replace_a_newer_site_without_a_published_release(self):
+        older, newer, next_one = self.tag("1.1.0"), self.tag("1.2.0"), self.tag("1.3.0")
+        self.step("draft", older, self.build(older))  # Then publishing the site fails.
+        self.deploy(older, state="failure")
+        self.step("draft", newer, self.build(newer))
+        self.deploy(newer)  # Then publishing the release fails.
+        for name in ("check", "publish"):
+            with self.subTest(name):
+                self.assert_stops(
+                    self.run_script(name, older), f"{older} is not newer than {newer}"
+                )
+        self.assertEqual(self.published(), [])
+        self.step("publish", newer)
+        self.release(next_one)
+        self.assertEqual(self.latest(), [next_one])
+
+    def test_a_failed_deployment_of_a_newer_site_does_not_stop_an_older_release(self):
+        older, newer = self.tag("1.1.0"), self.tag("1.2.0")
+        self.step("draft", newer, self.build(newer))
+        self.deploy(newer, state="failure")
+        self.release(older)
+        self.assertEqual(self.published(), [older])
+
+    def test_stops_when_the_live_site_is_unknown(self):
+        tag = self.tag("1.0.0")
+        self.step("draft", tag, self.build(tag))
+        self.assert_stops(self.run_script("check", tag, fails="api"), "503")
 
     def test_a_failure_at_any_step_can_be_re_run(self):
         tag = self.tag("1.0.0")

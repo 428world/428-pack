@@ -4,7 +4,7 @@
 Usage:
   python3 scripts/github_release.py notes <tag>           print the release notes
   python3 scripts/github_release.py draft <tag> <folder>  save a draft release
-  python3 scripts/github_release.py check <tag>           stop if a newer release is published
+  python3 scripts/github_release.py check <tag>           stop if a newer release is published or live
   python3 scripts/github_release.py publish <tag>         publish the draft
 
 "Re-run failed jobs" does not repeat the jobs that succeeded, even days later. So each step looks
@@ -42,9 +42,10 @@ def save_draft(tag: str, folder: Path) -> None:
 def check_not_replaced(tag: str) -> None:
     """Stop if publishing this tag would replace a newer release.
 
+    The site goes live before its release is published, so the newer one can still be a draft.
     The tag itself may be published already, so that its last steps can be repeated.
     """
-    previous_release(tag, [name for name in published_tags() if name != tag])
+    previous_release(tag, [name for name in [*published_tags(), *live_tags()] if name != tag])
 
 
 def publish_draft(tag: str) -> None:
@@ -55,6 +56,17 @@ def publish_draft(tag: str) -> None:
 
 def published_tags() -> list[str]:
     return [release["tagName"] for release in list_releases() if not release["isDraft"]]
+
+
+def live_tags() -> list[str]:
+    """The tag that the live site was published from, or nothing before the first release."""
+    deployments = "repos/{owner}/{repo}/deployments"  # gh fills in the owner and the repo.
+    # GitHub lists the newest first. The first ones can have failed, or still be running.
+    for deployment in json.loads(gh("api", f"{deployments}?environment=github-pages&per_page=100")):
+        statuses = json.loads(gh("api", f"{deployments}/{deployment['id']}/statuses?per_page=100"))
+        if any(status["state"] == "success" for status in statuses):
+            return [deployment["ref"]]
+    return []
 
 
 def list_releases() -> list[dict]:

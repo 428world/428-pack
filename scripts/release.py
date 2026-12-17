@@ -46,7 +46,7 @@ def previous_release(tag: str, released: list[str]) -> str | None:
         return None
     previous = max(releases, key=version_number)
     if version_number(tag) <= version_number(previous):
-        raise PackError(f"{tag} is not newer than {previous}, which is already released.")
+        raise PackError(f"{tag} is not newer than {previous}, which is already released or live on the site.")
     return previous
 
 
