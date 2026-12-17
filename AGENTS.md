@@ -1,5 +1,9 @@
 # 428-pack
 
+## Mod changes and releases
+
+Merging a mod change publishes nothing. After you add, update or remove mods, ask the user whether to release. On a yes, open a separate PR that sets the new `version` in every `packs/<pack>/pack.toml`, choosing it as `README.md` > "Choose the version" says, and check it with `scripts/release.py`.
+
 ## Agent skills
 
 ### Issue tracker
