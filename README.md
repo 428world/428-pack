@@ -216,16 +216,19 @@ The workflow stops before it publishes anything if:
 
 - The tag has the wrong form, or disagrees with the version or Minecraft version of any pack.
 - The packs use different loader versions.
-- The tag is not newer than every published release. Drafts do not count.
+- The tag is not newer than every published release and the version on the live site. Drafts do not count.
 - The check fails.
 
 Fix the problem in a pull request, then release it under the next version.
 
-If a later step failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, or another version was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version. If the site was already published, do this before you release another version, because the draft does not yet block an older one.
+If a later step failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, or another version was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version.
 
-Re-running an older release stops once a newer one is published. To undo a release, release the older mods under a new, higher version.
+Re-running an older release stops once a newer one is published or its site is live. To undo a release, release the older mods under a new, higher version.
 
-If you give up on a failed release, delete its draft under **Releases**.
+If you give up on a failed release, look at the `publish-site` job of its workflow run:
+
+- **If it never succeeded**, delete the draft under **Releases**.
+- **If it succeeded**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published.
 
 ### Pack URLs
 
@@ -307,7 +310,7 @@ FabricProxy-Lite needs the same forwarding secret as the Velocity proxy. Never c
 - `FABRIC_PROXY_SECRET_FILE`: the path, inside the container, of a file that contains only the secret. Mount the file read-only. The file must not end with a line break, because FabricProxy-Lite would treat it as part of the secret. `printf %s '<secret>'` writes none, but `echo` and most editors do.
 - `FABRIC_PROXY_SECRET`: the secret itself. Anyone who can inspect the container can read it.
 
-If both are set, the file wins. Either one overrides `secret` in `config/FabricProxy-Lite.toml`.
+If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch to the file, remove `FABRIC_PROXY_SECRET` from the container, because even an empty value counts as set. Either one overrides `secret` in `config/FabricProxy-Lite.toml`.
 
 ### If SMP or CMP does not start
 
@@ -320,6 +323,8 @@ To start with the mods that are already installed, for example during a GitHub o
 ```
 
 Remove the setting after the outage, or SMP or CMP never installs a release again.
+
+The script refuses this setting until the pack has been installed once, because there are no pack mods to start with. If the first install fails, fix the cause and start again.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 
