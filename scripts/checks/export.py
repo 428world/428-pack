@@ -5,17 +5,15 @@ The Prism instance is also launched as far as its pre-launch command, which must
 
 import configparser
 import json
-import os
 import re
 import shlex
-import subprocess
 import tempfile
 import zipfile
 from collections import Counter
 from pathlib import Path
 
 import tools
-from checks.install import EXPECTED_DIR, TIMEOUT_SECONDS, compare
+from checks.install import EXPECTED_DIR, mod_list_problems
 from export_client import CLIENT, export_mrpack, export_prism
 from packs import Pack, PackError, read_toml
 from site_under_test import Site
@@ -29,15 +27,17 @@ def run(site: Site) -> list[str]:
     problems = []
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
-        for export, check in ((export_mrpack, None), (export_prism, check_prism)):
-            try:
-                exported = export(site.folder, folder)
-            except PackError as error:
-                problems.append(str(error))
-                continue
-            found = check(site, exported, folder / "instance") if check else []
+        try:
+            print(f"{export_mrpack(site.folder, folder).name}: ok", flush=True)
+        except PackError as error:
+            problems.append(str(error))
+        try:
+            exported = export_prism(site.folder, folder)
+            found = check_prism(site, exported, folder / "instance")
             print(f"{exported.name}: {'failed' if found else 'ok'}", flush=True)
             problems += [f"{exported.name}: {problem}" for problem in found]
+        except PackError as error:
+            problems.append(str(error))
     return problems
 
 
@@ -54,7 +54,9 @@ def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
     if command.count(CLIENT_URL) != 1:
         return [*problems, f"the pre-launch command does not use {CLIENT_URL}: {command}"]
     variables = {"$INST_JAVA": tools.java(), CLIENT_URL: f"{site.url}/client/pack.toml"}
-    failure = launch([variables.get(argument, argument) for argument in command], game)
+    failure = tools.run_installer(
+        [variables.get(argument, argument) for argument in command], game, "the pre-launch command"
+    )
     if failure:
         return [*problems, failure]
 
@@ -63,7 +65,7 @@ def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
     for path in shipped:
         path.unlink()
     expected = Counter(read_toml(EXPECTED_DIR / f"{CLIENT}.toml")["mods"])
-    return problems + compare(expected, game)
+    return problems + mod_list_problems(expected, game)
 
 
 def check_versions(components: dict, pack: Pack) -> list[str]:
@@ -85,24 +87,3 @@ def pre_launch_command(config: Path) -> str:
         return ""  # Prism ignores the command without this setting.
     value = general["PreLaunchCommand"].removeprefix('"').removesuffix('"')
     return re.sub(r"\\(.)", r"\1", value)
-
-
-def launch(command: list[str], folder: Path) -> str | None:
-    """Run a pre-launch command. Returns the reason if it fails."""
-    try:
-        result = subprocess.run(
-            command,
-            cwd=folder,
-            # Members see a window. Without this, so would whoever runs the check.
-            env={**os.environ, "JAVA_TOOL_OPTIONS": "-Djava.awt.headless=true"},
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-        )
-    except subprocess.TimeoutExpired:
-        return f"the pre-launch command took longer than {TIMEOUT_SECONDS} seconds"
-    if result.returncode != 0:
-        return f"the pre-launch command failed with exit code {result.returncode}:\n{result.stdout}"
-    return None
