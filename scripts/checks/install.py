@@ -49,7 +49,7 @@ def install(pack_url: str, side: str, folder: Path) -> str | None:
         "--bootstrap-no-update",
         "--bootstrap-main-jar", str(tools.download(tools.INSTALLER)),
         "--no-gui", "--side", side, pack_url,
-    ]  # fmt: skip
+    ]
     try:
         result = subprocess.run(
             command,
