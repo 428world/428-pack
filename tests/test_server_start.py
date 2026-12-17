@@ -49,6 +49,18 @@ class RecordingHandler(SimpleHTTPRequestHandler):
 
 
 class ServerStartTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Different pins would make every test here fail with an unrelated message.
+        script = (ROOT / "server" / "start.sh").read_text()
+        for tool in (tools.INSTALLER, tools.BOOTSTRAP):
+            for pin in (tool.url.removeprefix("https://github.com/packwiz"), tool.sha256):
+                if pin not in script:
+                    raise AssertionError(
+                        f"scripts/tools.py pins {pin}, but server/start.sh does not. "
+                        "Change the packwiz-installer pins in both files."
+                    )
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -178,6 +190,49 @@ class ServerStartTest(unittest.TestCase):
         (self.site / "away").rename(self.site / "beta-2.jar")
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-2.jar", "beta-2.jar"])
+
+    def half_install(self):
+        """Fail an update after it has replaced one of two mods."""
+        self.release(alpha="1", beta="1")
+        self.assert_started(self.start())
+        backup = self.server / "backup"
+        shutil.copytree(self.server / "mods", backup / "mods")
+        shutil.copy(self.server / "packwiz.json", backup)
+        self.release(alpha="2", beta="2")
+        (self.site / "beta-2.jar").rename(self.site / "away")
+        result = self.start()
+        self.assertIn("alpha-2.jar", self.installed())
+        self.assert_not_started(result, "mix", "backup")
+        self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+
+    def test_does_not_skip_the_install_while_the_mods_mix_two_releases(self):
+        self.half_install()
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
+        # Docker may retry the install many times before anyone sets SKIP_PACK_UPDATE.
+        self.assert_not_started(self.start(), "mix")
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix")
+        (self.site / "away").rename(self.site / "beta-2.jar")
+        self.assert_started(self.start())
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+
+    def test_skips_the_install_once_the_mods_are_restored_from_a_backup(self):
+        self.half_install()
+        shutil.rmtree(self.server / "mods")
+        shutil.copytree(self.server / "backup" / "mods", self.server / "mods")
+        shutil.copy(self.server / "backup" / "packwiz.json", self.server)
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        # Later changes by the operator are not an unfinished install.
+        (self.server / "mods" / "own.jar").write_text("not from the pack")
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        (self.site / "away").rename(self.site / "beta-2.jar")
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-2.jar", "beta-2.jar", "own.jar"])
+
+    def test_does_not_skip_the_install_after_an_incomplete_first_install(self):
+        self.release(alpha="1", beta="1")
+        (self.site / "beta-1.jar").unlink()
+        self.assert_not_started(self.start())
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"))
 
     def test_does_not_start_without_a_pack_url(self):
         self.assert_not_started(self.start(PACK_URL=""), "PACK_URL")
