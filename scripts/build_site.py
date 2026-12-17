@@ -25,7 +25,7 @@ def build_site(destination: Path) -> list[Pack]:
     packs = discover()
     stale = [pack.name for pack in packs if not index_is_current(pack)]
     if stale:
-        fixes = "".join(f"\n  cd packs/{name} && packwiz refresh" for name in stale)
+        fixes = "".join(f"\n  (cd packs/{name} && packwiz refresh)" for name in stale)
         raise PackError(f"Index out of date: {', '.join(stale)}. Run:{fixes}")
     for pack in packs:
         copy_pack(pack, destination / pack.name)
