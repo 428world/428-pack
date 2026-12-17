@@ -141,14 +141,14 @@ class GitHubReleaseTest(unittest.TestCase):
     def build(self, tag):
         """The build job, which leaves a folder with the notes and the files to attach."""
         self.git("checkout", "--quiet", tag)
-        folder = Path(self.built(tag))
+        folder = Path(self.build_folder(tag))
         (folder / "assets").mkdir(parents=True, exist_ok=True)
         self.step("notes", tag, str(folder))
         for name in (f"428-client-{tag[1:]}.mrpack", "428-client-prism.zip"):
             (folder / "assets" / name).touch()
         return str(folder)
 
-    def built(self, tag):
+    def build_folder(self, tag):
         """The folder that the build job left, which a later job downloads."""
         return str(self.folder / f"build-{tag}")
 
@@ -157,7 +157,7 @@ class GitHubReleaseTest(unittest.TestCase):
         earlier = json.loads(self.deployments.read_text())
         running = {"ref": tag, "states": ["in_progress"]}
         self.deployments.write_text(json.dumps([*earlier, running]))
-        self.step("check", tag, self.built(tag))
+        self.step("check", tag, self.build_folder(tag))
         if state == "success":
             for deployment in earlier:
                 if deployment["states"][0] == "success":
@@ -182,7 +182,7 @@ class GitHubReleaseTest(unittest.TestCase):
     def test_a_release_is_a_draft_with_notes_and_files_until_the_last_step(self):
         tag = self.tag("1.0.0")
         self.step("draft", tag, self.build(tag))
-        self.step("check", tag, self.built(tag))
+        self.step("check", tag, self.build_folder(tag))
         (draft,) = self.releases()
         self.assertTrue(draft["draft"])
         self.assertIn("This is the first release", draft["notes"])
@@ -211,7 +211,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.deploy(older, state="failure")
         self.step("draft", newer, self.build(newer))
         self.deploy(newer)  # Then publishing the release fails.
-        for arguments in (("check", older, self.built(older)), ("publish", older)):
+        for arguments in (("check", older, self.build_folder(older)), ("publish", older)):
             with self.subTest(arguments[0]):
                 self.assert_stops(
                     self.run_script(*arguments), f"{older} is not newer than {newer}"
@@ -236,7 +236,8 @@ class GitHubReleaseTest(unittest.TestCase):
         self.deploy(last, state="failure")
         self.release(between)
         # Re-run failed jobs: the draft's notes still say that nothing changed.
-        self.assert_stops(self.run_script("check", last, self.built(last)), "Re-run all jobs")
+        stopped = self.run_script("check", last, self.build_folder(last))
+        self.assert_stops(stopped, "Re-run all jobs")
         self.assertEqual(self.published(), [first, between])
         # Re-run all jobs.
         self.release(last)
@@ -246,12 +247,13 @@ class GitHubReleaseTest(unittest.TestCase):
         first, second = self.tag("1.0.0"), self.tag("1.0.1")
         self.step("draft", second, self.build(second))
         self.release(first)
-        self.assert_stops(self.run_script("check", second, self.built(second)), "Re-run all jobs")
+        stopped = self.run_script("check", second, self.build_folder(second))
+        self.assert_stops(stopped, "Re-run all jobs")
 
     def test_stops_when_the_live_site_is_unknown(self):
         tag = self.tag("1.0.0")
         self.step("draft", tag, self.build(tag))
-        self.assert_stops(self.run_script("check", tag, self.built(tag), fails="api"), "503")
+        self.assert_stops(self.run_script("check", tag, self.build_folder(tag), fails="api"), "503")
 
     def test_a_failure_at_any_step_can_be_re_run(self):
         tag = self.tag("1.0.0")
@@ -259,7 +261,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assert_stops(self.run_script("draft", tag, folder, fails="create"), "503")
         self.step("draft", tag, folder)
         self.assert_stops(self.run_script("check", tag, folder, fails="list"), "503")
-        self.step("check", tag, self.built(tag))
+        self.step("check", tag, self.build_folder(tag))
         self.assert_stops(self.run_script("publish", tag, fails="edit"), "503")
         self.assertEqual(self.published(), [])
         # Re-run failed jobs: only the last one.
@@ -289,7 +291,7 @@ class GitHubReleaseTest(unittest.TestCase):
         tag = self.tag("1.0.0")
         self.release(tag)
         before = self.releases()
-        self.assert_stops(self.run_script("draft", tag, self.built(tag)), "already released")
+        self.assert_stops(self.run_script("draft", tag, self.build_folder(tag)), "already released")
         self.assertEqual(self.releases(), before)
 
 

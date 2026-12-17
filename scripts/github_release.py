@@ -48,9 +48,8 @@ def check_site(tag: str, folder: Path) -> None:
 
     Once this site is live, no older version can be published, so the notes stay right.
     """
-    check_not_replaced(tag)
+    previous = check_not_replaced(tag) or ""
     compared = (folder / "previous.txt").read_text(encoding="utf-8")
-    previous = previous_release(tag, [name for name in published_tags() if name != tag]) or ""
     if compared != previous:
         raise PackError(
             f"The release notes compare {tag} with {compared or 'no release'}, but the latest "
@@ -58,16 +57,17 @@ def check_site(tag: str, folder: Path) -> None:
         )
 
 
-def check_not_replaced(tag: str) -> None:
-    """Stop if publishing this tag would replace a newer release.
+def check_not_replaced(tag: str) -> str | None:
+    """Return the release before this tag. Stop if publishing the tag would replace a newer one.
 
     The site goes live before its release is published, so the newer one can still be a draft.
     The tag itself may be published already, so that its last steps can be repeated.
     """
-    previous_release(tag, [name for name in published_tags() if name != tag])
+    previous = previous_release(tag, [name for name in published_tags() if name != tag])
     live = live_tag()
     if live and live != tag:
         previous_release(tag, [live])
+    return previous
 
 
 def publish_draft(tag: str) -> None:
@@ -116,7 +116,7 @@ def main() -> int:
         step.set_defaults(run=run)
         step.add_argument("tag", help="the version tag, such as v1.0.0+26.4")
         if run is not publish_draft:
-            step.add_argument("folder", type=Path, help="has the notes and assets")
+            step.add_argument("folder", type=Path, help="the folder for the notes and assets")
     arguments = vars(parser.parse_args())
     del arguments["step"]
     run = arguments.pop("run")
