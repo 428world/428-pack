@@ -208,7 +208,7 @@ If several apply, raise the highest part only and set the lower parts to 0.
 The release workflow then does the following, in this order:
 
 1. Checks the tag and runs the full check.
-2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release.
+2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and Prism members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 

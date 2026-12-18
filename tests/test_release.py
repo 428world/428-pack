@@ -354,9 +354,29 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
                     "packs/SMP/mods/carpet.pw.toml",
                 )
 
-    def test_first_release_lists_no_mods(self):
+    def test_first_release_lists_all_its_mods_as_added(self):
+        for pack in ("Client", "SMP"):
+            self.write_pack(pack)
+            self.write_mod(pack, "lithium", "Lithium", "lithium-1")
+        self.write_mod("SMP", "carpet", "carpet", "carpet-26.4", update=self.modrinth("TQ", "v1"))
+        result = self.release("v1.0.0+26.4")
+        self.assertEqual(
+            result.stdout,
+            """\
+Minecraft 26.4, Fabric loader 0.20.1.
+
+This is the first release.
+
+**Added**
+
+- carpet [`carpet-26.4`](https://modrinth.com/mod/TQ/version/v1) (SMP)
+- Lithium `lithium-1` (Client, SMP)
+""",
+            result.stderr,
+        )
+
+    def test_first_release_without_mods_has_no_list(self):
         self.write_pack("SMP")
-        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
         result = self.release("v1.0.0+26.4")
         self.assertEqual(
             result.stdout,

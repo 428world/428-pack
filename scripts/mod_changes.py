@@ -1,7 +1,7 @@
 """Lists the mod changes between two versions of the packs, as Markdown for the release notes."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import quote
 
 from packs import PackError
@@ -150,6 +150,24 @@ def new_pack(pack: PackContents) -> str:
     return "\n\n".join([heading, "\n".join(lines)] if lines else [heading])
 
 
+def grouped(changes: dict[ModChange, list[PackContents]]) -> list[str]:
+    """The Added, Updated and Removed groups, without the empty ones."""
+    groups = []
+    for kind in ("Added", "Updated", "Removed"):
+        shown = [change for change in changes if change.kind == kind]
+        if shown:
+            shown.sort(key=ModChange.sort_key)
+            lines = [change.line(changes[change]) for change in shown]
+            groups += [f"**{kind}**", "\n".join(lines)]
+    return groups
+
+
+def first_mods(current: dict[str, PackContents]) -> list[str]:
+    """The part of the first release's notes that lists every mod as added."""
+    empty = {folder: replace(pack, mods={}) for folder, pack in current.items()}
+    return grouped(compare(empty, current))
+
+
 def mod_changes(
     before: dict[str, PackContents], current: dict[str, PackContents], previous: str
 ) -> str:
@@ -159,14 +177,7 @@ def mod_changes(
         f"Removed pack: {before[folder].escaped_title()}"
         for folder in sorted(before.keys() - current.keys())
     ]
-    changes = compare(before, current)
-    groups = []
-    for kind in ("Added", "Updated", "Removed"):
-        shown = [change for change in changes if change.kind == kind]
-        if shown:
-            shown.sort(key=ModChange.sort_key)
-            lines = [change.line(changes[change]) for change in shown]
-            groups += [f"**{kind}**", "\n".join(lines)]
+    groups = grouped(compare(before, current))
     if removed_packs or groups:
         heading = f"## Mod changes since {previous}"
         return "\n\n".join([*new_packs, heading, *removed_packs, *groups])

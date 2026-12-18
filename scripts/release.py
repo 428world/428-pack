@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tomllib
 
-from mod_changes import Mod, PackContents, mod_changes
+from mod_changes import Mod, PackContents, first_mods, mod_changes
 from packs import ROOT, Pack, PackError, differing_versions, discover, read_toml
 
 TAG = re.compile(r"v(?P<version>[0-9]+\.[0-9]+\.[0-9]+)\+(?P<minecraft>[0-9A-Za-z.-]+)")
@@ -134,7 +134,9 @@ def prepare(tag: str, released: list[str]) -> str:
     current = packs_now()
     versions = shared_versions(current)
     if previous is None:
-        return f"{summary(versions)}\n\nThis is the first release."
+        return "\n\n".join(
+            [summary(versions), "This is the first release.", *first_mods(current)]
+        )
     before = packs_at(previous)
     return "\n\n".join(
         [
