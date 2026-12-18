@@ -34,6 +34,9 @@ class Mod:
             raise PackError(f"Cannot read {path}: its name and hash must be text")
         return mod
 
+    def escaped_name(self) -> str:
+        return MARKDOWN.sub(r"\\\g<0>", self.name)
+
     def linked_version(self) -> str:
         return f"[`{self.version}`]({self.url})" if self.url else f"`{self.version}`"
 
@@ -65,31 +68,41 @@ class Group:
     """Mod changes of one kind. A change that several packs share is one line."""
 
     def __init__(self) -> None:
-        self.changes: dict[tuple[str, str], tuple[str, list[str]]] = {}
+        self.changes: dict[tuple[str, str], tuple[Mod, list[str]]] = {}
 
     def add(self, pack: PackContents, file: str, mod: Mod, versions: str = "") -> None:
-        _, packs = self.changes.setdefault((file, versions), (mod.name, []))
+        _, packs = self.changes.setdefault((file, versions), (mod, []))
         packs.append(pack.title)
 
     def lines(self) -> list[str]:
-        lines = []
-        for (_, versions), (name, packs) in sorted(
-            self.changes.items(), key=lambda change: change[1][0].casefold()
-        ):
-            escaped = MARKDOWN.sub(r"\\\g<0>", name)
-            lines.append(f"- {escaped}{versions} ({', '.join(packs)})")
-        return lines
+        return [
+            f"- {mod.escaped_name()}{versions} ({', '.join(packs)})"
+            for (_, versions), (mod, packs) in sorted(
+                self.changes.items(), key=lambda change: change[1][0].name.casefold()
+            )
+        ]
+
+
+def new_pack(pack: PackContents) -> str:
+    """The section that announces a new pack with all its mods."""
+    mods = sorted(pack.mods.values(), key=lambda mod: mod.name.casefold())
+    lines = [f"- {mod.escaped_name()} {mod.linked_version()}" for mod in mods]
+    return "\n\n".join([f"## New pack: {pack.title}", *(["\n".join(lines)] if lines else [])])
 
 
 def mod_changes(
     before: dict[str, PackContents], current: dict[str, PackContents], previous: str
 ) -> str:
-    """The part of the release notes that lists the mod changes since the previous release."""
+    """The part of the release notes that lists new and removed packs and the mod changes."""
+    new_packs = [new_pack(current[folder]) for folder in sorted(current.keys() - before.keys())]
+    removed_packs = [
+        f"Removed pack: {before[folder].title}" for folder in sorted(before.keys() - current.keys())
+    ]
     groups = {"Added": Group(), "Updated": Group(), "Removed": Group()}
-    for folder in sorted(before.keys() | current.keys()):
-        pack = current.get(folder) or before[folder]
-        old_mods = before[folder].mods if folder in before else {}
-        new_mods = current[folder].mods if folder in current else {}
+    for folder in sorted(before.keys() & current.keys()):
+        pack = current[folder]
+        old_mods = before[folder].mods
+        new_mods = pack.mods
         for file, mod in new_mods.items():
             old = old_mods.get(file)
             if old is None:
@@ -103,10 +116,12 @@ def mod_changes(
         for file, mod in old_mods.items():
             if file not in new_mods:
                 groups["Removed"].add(pack, file, mod)
-    sections = []
+    sections = removed_packs
     for title, group in groups.items():
         if lines := group.lines():
             sections += [f"**{title}**", "\n".join(lines)]
-    if not sections:
+    if sections:
+        sections.insert(0, f"## Mod changes since {previous}")
+    elif not new_packs:
         return f"No mods have changed since {previous}."
-    return "\n\n".join([f"## Mod changes since {previous}", *sections])
+    return "\n\n".join([*new_packs, *sections])

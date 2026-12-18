@@ -339,20 +339,80 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
             "**Added**\n\n- \\[ETF\\] \\*Entity\\* \\<b\\> `etf-1` (SMP)\n",
         )
 
-    def test_lists_the_mods_of_a_new_and_a_removed_pack(self):
+    def test_announces_a_new_pack_with_all_its_mods_before_the_mod_changes(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "lithium", "Lithium", "lithium-1")
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.1.0")
+        self.write_mod("SMP", "krypton", "Krypton", "krypton-0.3.3")
+        self.write_pack("Creative", version="1.1.0")
+        self.write_mod("Creative", "lithium", "Lithium", "lithium-1")
+        self.write_mod("Creative", "krypton", "Krypton", "krypton-0.3.3")
+        update = self.modrinth("N6n5dqoA", "hrU6J3Vc")
+        self.write_mod("Creative", "z", "axiom", "Axiom-6.2.1", update=update)
+        result = self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4")
+        self.assertEqual(
+            result.stdout,
+            """\
+Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0.0+26.4.
+
+## New pack: Creative
+
+- axiom [`Axiom-6.2.1`](https://modrinth.com/mod/N6n5dqoA/version/hrU6J3Vc)
+- Krypton `krypton-0.3.3`
+- Lithium `lithium-1`
+
+## Mod changes since v1.0.0+26.4
+
+**Added**
+
+- Krypton `krypton-0.3.3` (SMP)
+""",
+            result.stderr,
+        )
+
+    def test_says_in_one_line_that_a_pack_was_removed(self):
+        for pack in ("SMP", "Skyblock"):
+            self.write_pack(pack)
+            self.write_mod(pack, "carpet", "Carpet", "carpet-26.4")
+            self.write_mod(pack, "zoomify", "Zoomify", "zoomify-2.0")
+        self.publish("v1.0.0+26.4")
+        shutil.rmtree(self.repo / "packs" / "Skyblock")
+        self.write_pack("SMP", version="1.1.0")
+        (self.repo / "packs/SMP/mods/zoomify.pw.toml").unlink()
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            "Removed pack: Skyblock\n\n**Removed**\n\n- Zoomify (SMP)\n",
+        )
+
+    def test_does_not_say_that_no_mods_changed_if_a_pack_was_added_or_removed(self):
         self.write_pack("SMP")
         self.write_pack("Skyblock")
         self.write_mod("Skyblock", "carpet", "Carpet", "carpet-26.4")
         self.publish("v1.0.0+26.4")
-        shutil.rmtree(self.repo / "packs" / "Skyblock")
         self.write_pack("SMP", version="1.1.0")
+        unchanged = "These versions have not changed since v1.0.0+26.4.\n\n"
+        new = "## New pack: Creative\n\n- Axiom `axiom-6.2.1`\n"
+        removed = "## Mod changes since v1.0.0+26.4\n\nRemoved pack: Skyblock\n"
+
+        shutil.rmtree(self.repo / "packs" / "Skyblock")
+        with self.subTest("removed"):
+            result = self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4")
+            self.assertEqual(result.stdout.partition(unchanged)[2], removed, result.stderr)
+
         self.write_pack("Creative", version="1.1.0")
         self.write_mod("Creative", "axiom", "Axiom", "axiom-6.2.1")
-        self.assert_mod_changes(
-            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
-            "**Added**\n\n- Axiom `axiom-6.2.1` (Creative)\n\n"
-            "**Removed**\n\n- Carpet (Skyblock)\n",
-        )
+        with self.subTest("added and removed"):
+            result = self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4")
+            self.assertEqual(
+                result.stdout.partition(unchanged)[2], f"{new}\n{removed}", result.stderr
+            )
+
+        self.write_pack("Skyblock", version="1.1.0")
+        self.write_mod("Skyblock", "carpet", "Carpet", "carpet-26.4")
+        with self.subTest("added"):
+            result = self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4")
+            self.assertEqual(result.stdout.partition(unchanged)[2], new, result.stderr)
 
 
 if __name__ == "__main__":
