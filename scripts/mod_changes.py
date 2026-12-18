@@ -102,7 +102,7 @@ class ModChange:
 
     def _shown(self) -> tuple[str | None, ...]:
         if self.new is None:
-            return (self.file,)
+            return (self.file, None, None, None)
         return (self.file, self.old and self.old.version, self.new.version, self.new.url)
 
     @property
