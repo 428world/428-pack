@@ -1,6 +1,7 @@
 # Fabric mod IDs that must be installed, as written in each JAR's fabric.mod.json.
 side = "client"
 mods = [
+    "appleskin",
     "axiom",
     "carpet",
     "carpet428",
