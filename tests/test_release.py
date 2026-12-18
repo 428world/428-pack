@@ -33,13 +33,13 @@ class ReleaseTest(unittest.TestCase):
             f'[versions]\nfabric = "{fabric}"\nminecraft = "{minecraft}"\n'
         )
 
-    def write_mod(self, pack, file, name, version, digest="1", update=""):
+    def write_mod(self, pack, file, name, version, digest="1", update="", hash_format="sha512"):
         """Write a mod file as packwiz does. The digest stands for the contents of the JAR."""
         path = self.repo / "packs" / pack / "mods" / f"{file}.pw.toml"
         path.parent.mkdir(exist_ok=True)
         path.write_text(
             f'name = "{name}"\nfilename = "{version}.jar"\nside = "both"\n'
-            f'[download]\nhash-format = "sha512"\nhash = "{digest}"\n{update}',
+            f'[download]\nhash-format = "{hash_format}"\nhash = "{digest}"\n{update}',
             encoding="utf-8",
         )
 
@@ -240,6 +240,30 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
 """,
         )
 
+    def test_splits_updates_by_old_version_but_lists_a_removed_mod_once(self):
+        for number, pack in enumerate(("CMP", "SMP"), start=1):
+            self.write_pack(pack)
+            self.write_mod(pack, "lithium", "Lithium", f"lithium-{number}", str(number))
+            self.write_mod(pack, "zoomify", "Zoomify", f"zoomify-{number}", str(number))
+        self.publish("v1.0.0+26.4")
+        for pack in ("CMP", "SMP"):
+            self.write_pack(pack, version="1.1.0")
+            self.write_mod(pack, "lithium", "Lithium", "lithium-3", "3")
+            (self.repo / "packs" / pack / "mods/zoomify.pw.toml").unlink()
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            """\
+**Updated**
+
+- Lithium `lithium-1` → `lithium-3` (CMP)
+- Lithium `lithium-2` → `lithium-3` (SMP)
+
+**Removed**
+
+- Zoomify (CMP, SMP)
+""",
+        )
+
     def test_links_to_the_github_release_even_if_its_tag_contains_a_plus(self):
         self.write_pack("SMP")
         self.publish("v1.0.0+26.4")
@@ -270,6 +294,19 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
 """,
         )
 
+    def test_lists_a_mod_with_a_new_hash_format_only_if_its_filename_changed(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4", "1", hash_format="sha1")
+        self.write_mod("SMP", "lithium", "Lithium", "lithium-1", "1", hash_format="sha1")
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.0.1")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4", "2", hash_format="sha512")
+        self.write_mod("SMP", "lithium", "Lithium", "lithium-2", "2", hash_format="sha512")
+        self.assert_mod_changes(
+            self.release("v1.0.1+26.4", "--released", "v1.0.0+26.4"),
+            "**Updated**\n\n- Lithium `lithium-1` → `lithium-2` (SMP)\n",
+        )
+
     def test_says_when_no_mods_changed_even_if_a_mod_file_was_edited(self):
         self.write_pack("SMP")
         self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
@@ -290,6 +327,15 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
             with self.subTest(contents=contents):
                 file.write_bytes(contents)
                 self.assert_stops(self.release("v1.0.0+26.4"), "Cannot read", "carpet.pw.toml")
+
+    def test_stops_when_a_mod_file_has_no_hash_format(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
+        file = self.repo / "packs/SMP/mods/carpet.pw.toml"
+        file.write_text(file.read_text().replace('hash-format = "sha512"\n', ""))
+        self.assert_stops(
+            self.release("v1.0.0+26.4"), "Cannot read", "carpet.pw.toml", "hash-format"
+        )
 
     def test_stops_when_a_mod_file_of_the_previous_release_cannot_be_read(self):
         file = self.repo / "packs/SMP/mods/carpet.pw.toml"
@@ -337,6 +383,21 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
         self.assert_mod_changes(
             self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
             "**Added**\n\n- \\[ETF\\] \\*Entity\\* \\<b\\> `etf-1` (SMP)\n",
+        )
+
+    def test_shows_a_pack_name_as_written_even_if_it_looks_like_markdown(self):
+        for pack in ("_SMP_", "[Old]"):
+            self.write_pack(pack)
+        self.publish("v1.0.0+26.4")
+        shutil.rmtree(self.repo / "packs" / "[Old]")
+        for pack in ("_SMP_", "<New>"):
+            self.write_pack(pack, version="1.1.0")
+        self.write_mod("_SMP_", "carpet", "Carpet", "carpet-26.4")
+        result = self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4")
+        self.assert_notes(result, "## New pack: \\<New\\>\n")
+        self.assert_mod_changes(
+            result,
+            "Removed pack: \\[Old\\]\n\n**Added**\n\n- Carpet `carpet-26.4` (\\_SMP\\_)\n",
         )
 
     def test_announces_a_new_pack_with_all_its_mods_before_the_mod_changes(self):

@@ -13,6 +13,7 @@ MARKDOWN = re.compile(r"[\\`*_~\[\]<>&]")
 class Mod:
     name: str
     version: str
+    hash_format: str
     hash: str
     url: str | None
 
@@ -23,6 +24,7 @@ class Mod:
             mod = cls(
                 name=contents["name"],
                 version=contents["filename"].removesuffix(".jar"),
+                hash_format=contents["download"]["hash-format"],
                 hash=contents["download"]["hash"],
                 url=version_url(contents.get("update", {})),
             )
@@ -30,12 +32,18 @@ class Mod:
             raise PackError(f"Cannot read {path}: it has no {error}") from error
         except (AttributeError, TypeError) as error:
             raise PackError(f"Cannot read {path}: {error}") from error
-        if not isinstance(mod.name, str) or not isinstance(mod.hash, str):
-            raise PackError(f"Cannot read {path}: its name and hash must be text")
+        if not all(isinstance(text, str) for text in (mod.name, mod.hash_format, mod.hash)):
+            raise PackError(f"Cannot read {path}: its name, hash format and hash must be text")
         return mod
 
+    def replaces(self, old: "Mod") -> bool:
+        """Whether the JAR changed. Hashes in different formats cannot show that."""
+        if self.hash_format != old.hash_format:
+            return self.version != old.version
+        return self.hash != old.hash
+
     def escaped_name(self) -> str:
-        return MARKDOWN.sub(r"\\\g<0>", self.name)
+        return escaped(self.name)
 
     def linked_version(self) -> str:
         return f"[`{self.version}`]({self.url})" if self.url else f"`{self.version}`"
@@ -52,6 +60,14 @@ class PackContents:
     @property
     def title(self) -> str:
         return self.metadata.get("name", self.folder).removeprefix("428 ")
+
+    def escaped_title(self) -> str:
+        return escaped(self.title)
+
+
+def escaped(text: str) -> str:
+    """Make Markdown show a text as written."""
+    return MARKDOWN.sub(r"\\\g<0>", text)
 
 
 def version_url(update: dict) -> str | None:
@@ -72,7 +88,7 @@ class Group:
 
     def add(self, pack: PackContents, file: str, mod: Mod, versions: str = "") -> None:
         _, packs = self.changes.setdefault((file, versions), (mod, []))
-        packs.append(pack.title)
+        packs.append(pack.escaped_title())
 
     def lines(self) -> list[str]:
         return [
@@ -87,7 +103,7 @@ def new_pack(pack: PackContents) -> str:
     """The section that announces a new pack with all its mods."""
     mods = sorted(pack.mods.values(), key=lambda mod: mod.name.casefold())
     lines = [f"- {mod.escaped_name()} {mod.linked_version()}" for mod in mods]
-    return "\n\n".join([f"## New pack: {pack.title}", *(["\n".join(lines)] if lines else [])])
+    return "\n\n".join([f"## New pack: {pack.escaped_title()}", *(["\n".join(lines)] if lines else [])])
 
 
 def mod_changes(
@@ -96,7 +112,7 @@ def mod_changes(
     """The part of the release notes that lists new and removed packs and the mod changes."""
     new_packs = [new_pack(current[folder]) for folder in sorted(current.keys() - before.keys())]
     removed_packs = [
-        f"Removed pack: {before[folder].title}" for folder in sorted(before.keys() - current.keys())
+        f"Removed pack: {before[folder].escaped_title()}" for folder in sorted(before.keys() - current.keys())
     ]
     groups = {"Added": Group(), "Updated": Group(), "Removed": Group()}
     for folder in sorted(before.keys() & current.keys()):
@@ -107,7 +123,7 @@ def mod_changes(
             old = old_mods.get(file)
             if old is None:
                 groups["Added"].add(pack, file, mod, f" {mod.linked_version()}")
-            elif mod.hash != old.hash:
+            elif mod.replaces(old):
                 if mod.version == old.version:
                     versions = f" {mod.linked_version()}, JAR rebuilt"
                 else:
