@@ -12,7 +12,8 @@ import subprocess
 import sys
 import tomllib
 
-from packs import ROOT, Pack, PackError, differing_versions, discover
+from mod_changes import Mod, PackContents, mod_changes
+from packs import ROOT, Pack, PackError, differing_versions, discover, read_toml
 
 TAG = re.compile(r"v(?P<version>[0-9]+\.[0-9]+\.[0-9]+)\+(?P<minecraft>[0-9A-Za-z.-]+)")
 
@@ -56,8 +57,8 @@ def version_number(tag: str) -> tuple[int, ...]:
     return tuple(int(part) for part in TAG.fullmatch(tag)["version"].split("."))
 
 
-def packs_at(tag: str) -> dict[str, dict]:
-    """The contents of every pack.toml at a tag, by pack name."""
+def packs_at(tag: str) -> dict[str, PackContents]:
+    """The contents of every pack at a tag, by the name of its folder."""
     try:
         # Look the tag up in git's own list, so that no text from the command line reaches git.
         tag_hash = tag_hashes().get(tag)
@@ -65,17 +66,31 @@ def packs_at(tag: str) -> dict[str, dict]:
             raise PackError(
                 f"The previous release, {tag}, has no tag in this repo. Run git fetch --tags."
             )
-        files = git("ls-tree", "-r", "--name-only", tag_hash, "packs/").splitlines()
-        return {
-            file.split("/")[1]: tomllib.loads(git("show", f"{tag_hash}:{file}"))
+        files = git("ls-tree", "-r", "-z", "--name-only", tag_hash, "packs/").split("\0")
+        packs = {
+            match[1]: PackContents(match[1], toml_at(tag_hash, file), {})
             for file in files
-            if re.fullmatch(r"packs/[^/]+/pack\.toml", file)
+            if (match := re.fullmatch(r"packs/([^/]+)/pack\.toml", file))
         }
-    except (subprocess.CalledProcessError, tomllib.TOMLDecodeError) as error:
+        for file in files:
+            match = re.fullmatch(r"packs/([^/]+)/mods/([^/]+\.pw\.toml)", file)
+            if match and match[1] in packs:
+                packs[match[1]].mods[match[2]] = Mod.from_toml(
+                    toml_at(tag_hash, file), f"{file} at {tag}"
+                )
+        return packs
+    except (subprocess.CalledProcessError, ValueError) as error:
         detail = getattr(error, "stderr", None) or error
         raise PackError(
             f"Cannot read the packs of the previous release, {tag}.\n{detail}"
         ) from error
+
+
+def toml_at(tag_hash: str, file: str) -> dict:
+    try:
+        return tomllib.loads(git("show", f"{tag_hash}:{file}"))
+    except ValueError as error:
+        raise ValueError(f"{file}: {error}") from error
 
 
 def tag_hashes() -> dict[str, str]:
@@ -90,38 +105,61 @@ def git(*arguments: str) -> str:
     ).stdout
 
 
-def shared_versions(packs: dict[str, dict]) -> dict[str, str]:
+def shared_versions(packs: dict[str, PackContents]) -> dict[str, str]:
     """The Minecraft and loader versions, which must be the same in every pack."""
-    problems = differing_versions(packs) if packs else ["There are no packs"]
+    metadata = {name: pack.metadata for name, pack in packs.items()}
+    problems = differing_versions(metadata) if packs else ["There are no packs"]
     if problems:
         raise PackError("\n".join(problems))
-    versions = next(iter(packs.values())).get("versions", {})
+    versions = next(iter(metadata.values())).get("versions", {})
     return {"Minecraft": versions.get("minecraft"), "Fabric loader": versions.get("fabric")}
+
+
+def packs_now() -> dict[str, PackContents]:
+    """The current contents of every pack, by the name of its folder."""
+    return {
+        pack.name: PackContents(
+            pack.name,
+            pack.metadata(),
+            {path.name: Mod.from_toml(read_toml(path), str(path)) for path in pack.mod_files()},
+        )
+        for pack in discover()
+    }
 
 
 def prepare(tag: str, released: list[str]) -> str:
     """Check a tag against the packs and the earlier releases, and return the release notes."""
-    packs = discover()
-    check_tag(tag, packs)
+    check_tag(tag, discover())
     previous = previous_release(tag, released)
-    return release_notes(shared_versions({pack.name: pack.metadata() for pack in packs}), previous)
-
-
-def release_notes(current: dict[str, str], previous: str | None) -> str:
-    summary = ", ".join(f"{name} {version}" for name, version in current.items())
+    current = packs_now()
+    versions = shared_versions(current)
     if previous is None:
-        return f"{summary}.\n\nThis is the first release."
-    before = shared_versions(packs_at(previous))
+        return f"{summary(versions)}\n\nThis is the first release."
+    before = packs_at(previous)
+    return "\n\n".join(
+        [
+            version_changes(shared_versions(before), versions, previous),
+            mod_changes(before, current, previous),
+        ]
+    )
+
+
+def summary(versions: dict[str, str]) -> str:
+    return ", ".join(f"{name} {version}" for name, version in versions.items()) + "."
+
+
+def version_changes(before: dict[str, str], current: dict[str, str], previous: str) -> str:
+    """The part of the release notes that says whether Minecraft or the loader changed."""
     changes = [
         f"> - {name} changed from {before[name]} to {version}."
         for name, version in current.items()
         if before[name] != version
     ]
     if not changes:
-        return f"{summary}. These versions have not changed since {previous}."
+        return f"{summary(current)} These versions have not changed since {previous}."
     return "\n".join(
         [
-            f"{summary}.",
+            summary(current),
             "",
             "> [!IMPORTANT]",
             f"> Since {previous}:",

@@ -33,6 +33,22 @@ class ReleaseTest(unittest.TestCase):
             f'[versions]\nfabric = "{fabric}"\nminecraft = "{minecraft}"\n'
         )
 
+    def write_mod(self, pack, file, name, version, digest="1", update=""):
+        """Write a mod file as packwiz does. The digest stands for the contents of the JAR."""
+        path = self.repo / "packs" / pack / "mods" / f"{file}.pw.toml"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
+            f'name = "{name}"\nfilename = "{version}.jar"\nside = "both"\n'
+            f'[download]\nhash-format = "sha512"\nhash = "{digest}"\n{update}',
+            encoding="utf-8",
+        )
+
+    def modrinth(self, project, version):
+        return f'[update.modrinth]\nmod-id = "{project}"\nversion = "{version}"\n'
+
+    def github(self, slug, tag):
+        return f'[update.github]\nslug = "{slug}"\ntag = "{tag}"\nbranch = "main"\n'
+
     def publish(self, tag):
         self.git("add", "packs")
         self.git("commit", "--quiet", "-m", tag)
@@ -150,6 +166,192 @@ class ReleaseTest(unittest.TestCase):
         self.assert_stops(
             self.release("v1.0.0+26.4"),
             "fabric version differs between packs: cmp has 0.21.0, smp has 0.20.1",
+        )
+
+    def test_lists_an_updated_mod_once_with_the_packs_it_applies_to(self):
+        for pack in ("Client", "SMP"):
+            self.write_pack(pack)
+            self.write_mod(pack, "sodium", "Sodium", "sodium-0.9.3+mc26.4", digest="1")
+        self.publish("v1.0.0+26.4")
+        for pack in ("Client", "SMP"):
+            self.write_pack(pack, version="1.0.1")
+            update = self.modrinth("AANobbMI", "Q5eO2uNw")
+            self.write_mod(pack, "sodium", "Sodium", "sodium-0.9.4+mc26.4", "2", update)
+        result = self.release("v1.0.1+26.4", "--released", "v1.0.0+26.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            """\
+Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0.0+26.4.
+
+## Mod changes since v1.0.0+26.4
+
+**Updated**
+
+- Sodium `sodium-0.9.3+mc26.4` → [`sodium-0.9.4+mc26.4`](https://modrinth.com/mod/AANobbMI/version/Q5eO2uNw) (Client, SMP)
+""",
+        )
+
+    def assert_mod_changes(self, notes, expected):
+        """Check the whole list of mod changes, which ends the notes."""
+        self.assertEqual(notes.returncode, 0, notes.stderr)
+        _, heading, changes = notes.stdout.partition("## Mod changes since v1.0.0+26.4\n\n")
+        self.assertTrue(heading, notes.stdout)
+        self.assertEqual(changes, expected)
+
+    def test_groups_added_updated_and_removed_mods_and_sorts_them_by_name(self):
+        self.write_pack("CMP")
+        self.write_pack("SMP")
+        for pack in ("CMP", "SMP"):
+            self.write_mod(pack, "zoomify", "Zoomify", "zoomify-2.0")
+        self.write_mod("CMP", "b", "beta", "beta-1")
+        self.write_mod("CMP", "a", "Gamma", "gamma-1")
+        self.write_mod("CMP", "kept", "Kept", "kept-1")
+        self.write_mod("CMP", "lithium", "Lithium", "lithium-1")
+        self.publish("v1.0.0+26.4")
+        shutil.rmtree(self.repo / "packs" / "CMP" / "mods")
+        shutil.rmtree(self.repo / "packs" / "SMP" / "mods")
+        self.write_pack("CMP", version="1.1.0")
+        self.write_pack("SMP", version="1.1.0")
+        self.write_mod("CMP", "kept", "Kept", "kept-1")
+        self.write_mod("CMP", "b", "beta", "beta-2", "2")
+        self.write_mod("CMP", "a", "Gamma", "gamma-2", "2")
+        for pack in ("CMP", "SMP"):
+            self.write_mod(pack, "alpha", "Alpha", "alpha-2")
+            # Updated in one pack and added to the other.
+            self.write_mod(pack, "lithium", "Lithium", "lithium-2", "2")
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            """\
+**Added**
+
+- Alpha `alpha-2` (CMP, SMP)
+- Lithium `lithium-2` (SMP)
+
+**Updated**
+
+- beta `beta-1` → `beta-2` (CMP)
+- Gamma `gamma-1` → `gamma-2` (CMP)
+- Lithium `lithium-1` → `lithium-2` (CMP)
+
+**Removed**
+
+- Zoomify (CMP, SMP)
+""",
+        )
+
+    def test_links_to_the_github_release_even_if_its_tag_contains_a_plus(self):
+        self.write_pack("SMP")
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.1.0")
+        update = self.github("428world/428-carpet", "v1.1.1+26.4")
+        self.write_mod("SMP", "428-carpet", "428-carpet", "carpet428-1.1.1+26.4", update=update)
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            """\
+**Added**
+
+- 428-carpet [`carpet428-1.1.1+26.4`](https://github.com/428world/428-carpet/releases/tag/v1.1.1%2B26.4) (SMP)
+""",
+        )
+
+    def test_says_that_a_jar_was_rebuilt_if_its_filename_stayed_the_same(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4", "1", self.modrinth("TQTTVgYE", "old"))
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.0.1")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4", "2", self.modrinth("TQTTVgYE", "new"))
+        self.assert_mod_changes(
+            self.release("v1.0.1+26.4", "--released", "v1.0.0+26.4"),
+            """\
+**Updated**
+
+- Carpet [`carpet-26.4`](https://modrinth.com/mod/TQTTVgYE/version/new), JAR rebuilt (SMP)
+""",
+        )
+
+    def test_says_when_no_mods_changed_even_if_a_mod_file_was_edited(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.0.1")
+        update = self.modrinth("TQTTVgYE", "new")
+        self.write_mod("SMP", "carpet", "Fabric Carpet", "fabric-carpet-26.4", update=update)
+        result = self.release("v1.0.1+26.4", "--released", "v1.0.0+26.4")
+        self.assert_notes(result, "\n\nNo mods have changed since v1.0.0+26.4.\n")
+        self.assertNotIn("Mod changes", result.stdout)
+        self.assertNotIn("Carpet", result.stdout)
+
+    def test_stops_when_a_current_mod_file_cannot_be_read(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
+        file = self.repo / "packs/SMP/mods/carpet.pw.toml"
+        for contents in (b"<<<<<<< HEAD", b"\xff", b'name = "Carpet"', b'name = "Carpet"\nfilename = 1'):
+            with self.subTest(contents=contents):
+                file.write_bytes(contents)
+                self.assert_stops(self.release("v1.0.0+26.4"), "Cannot read", "carpet.pw.toml")
+
+    def test_stops_when_a_mod_file_of_the_previous_release_cannot_be_read(self):
+        file = self.repo / "packs/SMP/mods/carpet.pw.toml"
+        for number, contents in enumerate((b"<<<<<<< HEAD", b"\xff", b'name = "Carpet"')):
+            with self.subTest(contents=contents):
+                self.write_pack("SMP", version=f"1.{number}.0")
+                self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
+                file.write_bytes(contents)
+                self.publish(f"v1.{number}.0+26.4")
+                self.write_pack("SMP", version="2.0.0")
+                self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
+                self.assert_stops(
+                    self.release("v2.0.0+26.4", "--released", f"v1.{number}.0+26.4"),
+                    "Cannot read",
+                    f"v1.{number}.0+26.4",
+                    "packs/SMP/mods/carpet.pw.toml",
+                )
+
+    def test_first_release_lists_no_mods(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.4")
+        result = self.release("v1.0.0+26.4")
+        self.assertEqual(
+            result.stdout,
+            "Minecraft 26.4, Fabric loader 0.20.1.\n\nThis is the first release.\n",
+            result.stderr,
+        )
+
+    def test_warns_about_a_minecraft_change_before_the_mod_changes(self):
+        self.write_pack("SMP")
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="2.0.0", minecraft="26.5")
+        self.write_mod("SMP", "carpet", "Carpet", "carpet-26.5")
+        result = self.release("v2.0.0+26.5", "--released", "v1.0.0+26.4")
+        self.assert_mod_changes(result, "**Added**\n\n- Carpet `carpet-26.5` (SMP)\n")
+        self.assertLess(
+            result.stdout.index("[!IMPORTANT]"), result.stdout.index("## Mod changes"), result.stdout
+        )
+
+    def test_shows_a_mod_name_as_written_even_if_it_looks_like_markdown(self):
+        self.write_pack("SMP")
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.1.0")
+        self.write_mod("SMP", "etf", "[ETF] *Entity* <b>", "etf-1")
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            "**Added**\n\n- \\[ETF\\] \\*Entity\\* \\<b\\> `etf-1` (SMP)\n",
+        )
+
+    def test_lists_the_mods_of_a_new_and_a_removed_pack(self):
+        self.write_pack("SMP")
+        self.write_pack("Skyblock")
+        self.write_mod("Skyblock", "carpet", "Carpet", "carpet-26.4")
+        self.publish("v1.0.0+26.4")
+        shutil.rmtree(self.repo / "packs" / "Skyblock")
+        self.write_pack("SMP", version="1.1.0")
+        self.write_pack("Creative", version="1.1.0")
+        self.write_mod("Creative", "axiom", "Axiom", "axiom-6.2.1")
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            "**Added**\n\n- Axiom `axiom-6.2.1` (Creative)\n\n"
+            "**Removed**\n\n- Carpet (Skyblock)\n",
         )
 
 
