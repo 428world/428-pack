@@ -54,9 +54,7 @@ def export_mrpack(site_folder: Path, destination: Path) -> Path:
 
 def mrpack_problems(pack: Pack, mrpack: Path) -> list[str]:
     """Compare an .mrpack with its pack, because packwiz succeeds even if it skips a mod."""
-    expected = {
-        f"mods/{read_toml(path)['filename']}" for path in pack.path.glob("mods/*.pw.toml")
-    }
+    expected = {f"mods/{read_toml(path)['filename']}" for path in pack.mod_files()}
     try:
         with zipfile.ZipFile(mrpack) as archive:
             linked = {file["path"] for file in json.loads(archive.read("modrinth.index.json"))["files"]}

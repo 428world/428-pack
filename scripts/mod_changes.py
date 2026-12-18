@@ -42,6 +42,9 @@ class Mod:
             return self.version != old.version
         return self.hash != old.hash
 
+    def sort_key(self) -> str:
+        return self.name.casefold()
+
     def escaped_name(self) -> str:
         return escaped(self.name)
 
@@ -80,30 +83,71 @@ def version_url(update: dict) -> str | None:
     return None
 
 
-class Group:
-    """Mod changes of one kind. A change that several packs share is one line."""
+@dataclass(frozen=True, eq=False)
+class ModChange:
+    """A mod added to, updated in or removed from a pack. Added has no old mod, removed no new one.
 
-    def __init__(self) -> None:
-        self.changes: dict[tuple[str, str], tuple[Mod, list[str]]] = {}
+    Two changes are equal if readers would see the same change, so that packs can share its line.
+    """
 
-    def add(self, pack: PackContents, file: str, mod: Mod, versions: str = "") -> None:
-        _, packs = self.changes.setdefault((file, versions), (mod, []))
-        packs.append(pack.escaped_title())
+    file: str
+    old: Mod | None
+    new: Mod | None
 
-    def lines(self) -> list[str]:
-        return [
-            f"- {mod.escaped_name()}{versions} ({', '.join(packs)})"
-            for (_, versions), (mod, packs) in sorted(
-                self.changes.items(), key=lambda change: change[1][0].name.casefold()
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, ModChange) and self._shown() == other._shown()
+
+    def __hash__(self) -> int:
+        return hash(self._shown())
+
+    def _shown(self) -> tuple[str | None, ...]:
+        if self.new is None:
+            return (self.file,)
+        return (self.file, self.old and self.old.version, self.new.version, self.new.url)
+
+    @property
+    def kind(self) -> str:
+        if self.old is None:
+            return "Added"
+        return "Removed" if self.new is None else "Updated"
+
+    def sort_key(self) -> str:
+        return (self.new or self.old).sort_key()
+
+    def line(self, packs: list[PackContents]) -> str:
+        if self.new is None:
+            change = self.old.escaped_name()
+        elif self.old is None:
+            change = f"{self.new.escaped_name()} {self.new.linked_version()}"
+        elif self.old.version == self.new.version:
+            change = f"{self.new.escaped_name()} {self.new.linked_version()}, JAR rebuilt"
+        else:
+            change = (
+                f"{self.new.escaped_name()} `{self.old.version}` → {self.new.linked_version()}"
             )
-        ]
+        return f"- {change} ({', '.join(pack.escaped_title() for pack in packs)})"
+
+
+def compare(
+    before: dict[str, PackContents], current: dict[str, PackContents]
+) -> dict[ModChange, list[PackContents]]:
+    """The mod changes in the packs that exist on both sides, each with the packs it applies to."""
+    changes: dict[ModChange, list[PackContents]] = {}
+    for folder in sorted(before.keys() & current.keys()):
+        old_mods, new_mods = before[folder].mods, current[folder].mods
+        for file in [*new_mods, *(file for file in old_mods if file not in new_mods)]:
+            old, new = old_mods.get(file), new_mods.get(file)
+            if old is None or new is None or new.replaces(old):
+                changes.setdefault(ModChange(file, old, new), []).append(current[folder])
+    return changes
 
 
 def new_pack(pack: PackContents) -> str:
     """The section that announces a new pack with all its mods."""
-    mods = sorted(pack.mods.values(), key=lambda mod: mod.name.casefold())
+    heading = f"## New pack: {pack.escaped_title()}"
+    mods = sorted(pack.mods.values(), key=Mod.sort_key)
     lines = [f"- {mod.escaped_name()} {mod.linked_version()}" for mod in mods]
-    return "\n\n".join([f"## New pack: {pack.escaped_title()}", *(["\n".join(lines)] if lines else [])])
+    return "\n\n".join([heading, "\n".join(lines)] if lines else [heading])
 
 
 def mod_changes(
@@ -112,32 +156,18 @@ def mod_changes(
     """The part of the release notes that lists new and removed packs and the mod changes."""
     new_packs = [new_pack(current[folder]) for folder in sorted(current.keys() - before.keys())]
     removed_packs = [
-        f"Removed pack: {before[folder].escaped_title()}" for folder in sorted(before.keys() - current.keys())
+        f"Removed pack: {before[folder].escaped_title()}"
+        for folder in sorted(before.keys() - current.keys())
     ]
-    groups = {"Added": Group(), "Updated": Group(), "Removed": Group()}
-    for folder in sorted(before.keys() & current.keys()):
-        pack = current[folder]
-        old_mods = before[folder].mods
-        new_mods = pack.mods
-        for file, mod in new_mods.items():
-            old = old_mods.get(file)
-            if old is None:
-                groups["Added"].add(pack, file, mod, f" {mod.linked_version()}")
-            elif mod.replaces(old):
-                if mod.version == old.version:
-                    versions = f" {mod.linked_version()}, JAR rebuilt"
-                else:
-                    versions = f" `{old.version}` → {mod.linked_version()}"
-                groups["Updated"].add(pack, file, mod, versions)
-        for file, mod in old_mods.items():
-            if file not in new_mods:
-                groups["Removed"].add(pack, file, mod)
-    sections = removed_packs
-    for title, group in groups.items():
-        if lines := group.lines():
-            sections += [f"**{title}**", "\n".join(lines)]
-    if sections:
-        sections.insert(0, f"## Mod changes since {previous}")
-    elif not new_packs:
-        return f"No mods have changed since {previous}."
-    return "\n\n".join([*new_packs, *sections])
+    changes = compare(before, current)
+    groups = []
+    for kind in ("Added", "Updated", "Removed"):
+        shown = [change for change in changes if change.kind == kind]
+        if shown:
+            shown.sort(key=ModChange.sort_key)
+            lines = [change.line(changes[change]) for change in shown]
+            groups += [f"**{kind}**", "\n".join(lines)]
+    if removed_packs or groups:
+        heading = f"## Mod changes since {previous}"
+        return "\n\n".join([*new_packs, heading, *removed_packs, *groups])
+    return "\n\n".join(new_packs) or f"No mods have changed since {previous}."
