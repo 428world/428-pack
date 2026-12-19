@@ -10,6 +10,13 @@ The mod packs for the 428 Minecraft network, defined with [packwiz](https://pack
 
 Each mod is a small text file in its pack's `mods` folder. The file links to the official download, so this repo contains no mod JARs.
 
+> [!WARNING]
+> **These packs are made for the private 428 Minecraft network. If you install or use them, you do so at your own risk.**
+>
+> - They come "as is", with no warranty and no promise of support. 428 and the contributors to this repo are not liable for any damage or loss that results from using them. See the [license](LICENSE).
+> - The mods are made by third parties, under their own licenses. 428 does not audit their code.
+> - Installs set up as described here download the latest release at each launch or server start, without asking first. Make backups of anything you want to keep.
+
 ## Installing the Client pack
 
 The Client pack has the mods recommended for playing on SMP and CMP. **It is not required.** A vanilla client, which is an unmodified Minecraft client, can always join both.
