@@ -1,0 +1,75 @@
+name: Tag a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, such as v1.1.0+26.4
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only main can use this environment, which has the key of the GitHub App.
+    environment: release
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash # Also stops when a command inside a pipe fails.
+    steps:
+      - name: Stop unless an admin started this on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run this workflow on main, not on $GITHUB_REF_NAME."
+            exit 1
+          fi
+          # The triggering actor is also right when somebody else re-runs the workflow.
+          permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .permission)
+          if [[ "$permission" != admin ]]; then
+            echo "::error::Only repo admins can release."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The release notes read the packs at the previous release's tag.
+          persist-credentials: false
+      - name: Check the tag and show the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir release
+          python3 scripts/github_release.py notes "$TAG" release
+          cat release/notes.md
+      # A tag made with github.token would not start the release workflow, and the tag ruleset
+      # only lets the app create one.
+      - name: Create the tag as the GitHub App
+        env:
+          APP_ID: ${{ vars.RELEASE_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          header=$(printf '{"alg":"RS256","typ":"JWT"}' | base64url)
+          claims=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 300))" "$APP_ID" | base64url)
+          signature=$(printf '%s' "$header.$claims" | openssl dgst -sha256 -sign <(printf '%s\n' "$APP_KEY") -binary | base64url)
+          jwt="$header.$claims.$signature"
+          echo "::add-mask::$jwt"
+
+          installation=$(gh api "repos/$GITHUB_REPOSITORY/installation" -H "Authorization: Bearer $jwt" --jq .id)
+          token=$(gh api "app/installations/$installation/access_tokens" -H "Authorization: Bearer $jwt" \
+            -f "repositories[]=${GITHUB_REPOSITORY#*/}" -f "permissions[contents]=write" --jq .token)
+          echo "::add-mask::$token"
+
+          # Tag the commit that was checked, even if main has moved on.
+          GH_TOKEN=$token gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --jq .ref

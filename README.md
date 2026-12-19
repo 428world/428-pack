@@ -172,7 +172,7 @@ The check finds the pack by itself. Keep anything that is not pack content out o
 
 ## Releasing the packs
 
-Members and servers only get a change when it is released. All packs share one version and are released together by pushing a tag. Merging to `main` publishes nothing.
+Members and servers only get a change when it is released. All packs share one version and are released together, under one tag. Merging to `main` publishes nothing.
 
 ### Choose the version
 
@@ -188,6 +188,8 @@ If several apply, raise the highest part only and set the lower parts to 0.
 
 ### Release
 
+Only repo admins can release. Never push a `v*` tag yourself: the **Tag a release** workflow creates it.
+
 1. In a pull request, set the new `version` in every `packs/<pack>/pack.toml`. Merge it.
 2. Update your copy of `main`, then check the tag and read the release notes. This publishes nothing:
 
@@ -198,21 +200,18 @@ If several apply, raise the highest part only and set the lower parts to 0.
    ```
 
    After `--released`, put the tag of the latest GitHub Release. Leave the option out for the first release.
-3. Push the tag:
+3. In **Actions > Tag a release**, select **Run workflow**. Keep the branch on `main` and enter the tag. No approval is needed.
 
-   ```sh
-   git tag v1.1.0+26.4
-   git push origin v1.1.0+26.4
-   ```
+The workflow checks the tag in the same way and creates it on the commit it checked. If the tag is wrong, it stops and creates nothing.
 
-The release workflow then does the following, in this order:
+The new tag starts the release workflow, which does the following, in this order:
 
 1. Checks the tag and runs the full check.
 2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and Prism members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
-The workflow stops before it publishes anything if:
+The release workflow stops before it publishes anything if:
 
 - The tag has the wrong form, or disagrees with the version or Minecraft version of any pack.
 - The packs use different loader versions.
@@ -253,6 +252,18 @@ A repo admin does this before the first release:
 
 1. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 2. In **Settings > Environments > github-pages**, under **Deployment branches and tags**, add a tag rule for `v*`. By default only `main` can publish the site, so a release would fail.
+
+### Set up the release tags once
+
+The **Tag a release** workflow creates tags as a GitHub App, because tags that a workflow creates with its own token do not start the release workflow. An admin of the organization and the repo does this:
+
+1. In the organization's **Settings > Developer settings > GitHub Apps**, create an app. Turn the webhook off, and give it one repository permission: **Contents: Read and write**. Generate a private key, then install the app on this repo only.
+2. In the repo's **Settings > Environments**, create `release`. Under **Deployment branches and tags**, allow only the `main` branch. Do not add required reviewers.
+3. In that environment, add the variable `RELEASE_APP_ID` with the app's ID, and the secret `RELEASE_APP_PRIVATE_KEY` with the whole key file. Then delete the key file from your computer.
+4. In **Settings > Rules > Rulesets > Protect release tags**, add the app to the bypass list.
+5. Make a release with the workflow. When it works, remove **Repository admin** from the same bypass list. From then on, GitHub refuses tags pushed from a computer, even by an admin.
+
+The workflow on `main` is what limits releases to admins. Before you give write access to somebody who is not an admin, require an approval for pull requests to `main`, so that they cannot remove that limit alone.
 
 ## Running SMP and CMP
 
