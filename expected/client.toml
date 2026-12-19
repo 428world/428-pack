@@ -26,6 +26,7 @@ mods = [
     "sodium-extra",
     "syncmatica",
     "tweakeroo",
+    "xaerominimap",
     "yet_another_config_lib_v3",
     "zoomify",
 ]
