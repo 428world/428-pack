@@ -4,9 +4,9 @@
 Usage: python3 scripts/export_client.py <site> <folder>
 
 It writes an .mrpack for the Modrinth app and an instance for Prism Launcher. Neither contains or
-links to mods. Both contain packwiz-installer, which installs the mods from CLIENT_URL before each
-launch. Prism's instance has the command for that. An .mrpack cannot have one, so members paste it
-from the README.
+links to mods. Both contain packwiz-installer, which a command runs before each launch to install the
+mods from CLIENT_URL. Prism's instance has that command. An .mrpack cannot have one, so it does not
+contain the URL either: members paste the command, with the URL, from the README.
 
 <site> is a folder made by scripts/build_site.py. It is not changed.
 """

@@ -41,7 +41,7 @@ If the update fails, for example because you are offline, select **Continue with
 
 1. Select **Create new instance**, then **Upload a modpack**.
 2. Choose `428-client-modrinth.mrpack`. If the app warns about unknown files, select **Install anyway**.
-3. Open the instance, then **Instance settings > Launch hooks**.
+3. Open the instance. Select the gear icon (**Instance settings**) next to **Play**, then **Launch hooks**.
 4. Select **Customize**, then paste this command under **Pre-launch**. Copy all of it, with the quotes. It is the same on Windows, macOS and Linux:
 
    ```
@@ -59,7 +59,7 @@ If the update fails, for example because you are offline, a window appears. Sele
 **When the Minecraft or loader version changes**, the Modrinth app does not tell you, and the game may not start. The [release notes](https://github.com/428world/428-pack/releases) list both versions and say when they change. To change them in your instance:
 
 1. Open **Instance settings > Installation**.
-2. Select **Unlink** and confirm it. This keeps your hook, settings and worlds, and the hook still updates the mods. You only do this once per instance.
+2. Select **Unlink modpack**, then **Unlink** to confirm. This keeps your hook, settings and worlds, and the hook still updates the mods. You only do this once per instance.
 3. Select **Edit**, choose the Minecraft and Fabric versions from the release notes, then select **Save**.
 4. Launch the instance again.
 
@@ -69,8 +69,8 @@ Older files have a version in their name, such as `428-client-1.2.0+26.4.mrpack`
 
 **Do not add the hook to the old instance.** The hook does not remove the mods that came with the old file, so you could get two builds of the same mod. Move to a new instance instead:
 
-1. Follow steps 1 to 4 above, but do not launch the new instance yet.
-2. Copy `options.txt` and the `config` folder from the old instance's folder to the new one, to keep your settings and keybinds. Copy the `saves` folder too if you have singleplayer worlds. To find an instance's folder, right-click the instance and select **Open folder**. Do not copy the `mods` folder.
+1. Import the new file and add the hook, as in steps 1 to 4 of [Modrinth app](#modrinth-app), but do not launch the new instance yet.
+2. Copy `options.txt` and the `config` folder from the old instance's folder to the new one, to keep your settings and keybinds. Copy the `saves` folder too if you have singleplayer worlds. To find an instance's folder, right-click the instance and select **Open folder**. Do not copy the `mods` folder. If you added extra mods yourself, add them again in the new instance.
 3. Launch the new instance. Delete the old one only when the new one works.
 
 ## Maintaining the packs
@@ -184,7 +184,7 @@ python3 scripts/export_client.py site export
 
 `site` must be empty or missing. Git ignores `site` and `export`.
 
-Both use the released pack's URL, so before the first release they have nothing to install.
+The Prism instance and the hook both use the released pack's URL, so before the first release they have nothing to install. The `.mrpack` itself does not contain the URL.
 
 ### Update packwiz-installer
 

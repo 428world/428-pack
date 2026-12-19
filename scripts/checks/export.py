@@ -24,6 +24,7 @@ SITE_URL = "https://428world.github.io/428-pack"
 CLIENT_URL = f"{SITE_URL}/client/pack.toml"
 
 # The pre-launch hook that members paste into the Modrinth app. The README must have the same one.
+# It is a separate copy of the exporter's command on purpose, so that this check is independent.
 MODRINTH_HOOK = (
     f'"$INST_JAVA" -jar packwiz-installer-bootstrap.jar --bootstrap-no-update {CLIENT_URL}'
 )
