@@ -21,6 +21,9 @@ class Pack:
         """The contents of pack.toml: name, version, versions.minecraft, ..."""
         return read_toml(self.path / "pack.toml")
 
+    def mod_files(self) -> list[Path]:
+        return sorted(self.path.glob("mods/*.pw.toml"))
+
 
 def read_toml(path: Path) -> dict:
     try:

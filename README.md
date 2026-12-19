@@ -208,7 +208,7 @@ If several apply, raise the highest part only and set the lower parts to 0.
 The release workflow then does the following, in this order:
 
 1. Checks the tag and runs the full check.
-2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version.
+2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and Prism members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
@@ -235,7 +235,7 @@ If you give up on a failed release, first find out whether it is live. Look at e
 Then:
 
 - **If it is not live**, delete the draft under **Releases**.
-- **If it is live**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so if the failed release changed the Minecraft or loader version, edit the notes to say that it changed back.
+- **If it is live**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so they leave out anything that the failed release changed and the new one changed back. If that includes mods, or the Minecraft or loader version, edit the notes to say what changed back.
 
 ### Pack URLs
 

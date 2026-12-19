@@ -30,6 +30,9 @@ An unmodified Minecraft client. It must always be able to join **SMP** and **CMP
 The character of every **Pack**: vanilla gameplay with performance, technical, building and quality-of-life mods, and no new content.
 _Avoid_: Vanilla+, semi-vanilla
 
+**Mod change**:
+A mod added to, updated in or removed from a **Pack**. It reaches **Members** and servers only through a **Release**.
+
 **Release**:
 A published version of a **Pack**. Only a Release reaches **Members** or a server; merged changes alone do not.
 _Avoid_: Deploy, build, update
