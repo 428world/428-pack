@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -43,11 +44,20 @@ class ReleaseTest(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def modrinth(self, project, version):
-        return f'[update.modrinth]\nmod-id = "{project}"\nversion = "{version}"\n'
+    def modrinth(self, project, version, downloaded=None):
+        """The download URL and update data of a mod file. They name the same build by default."""
+        build = downloaded or version
+        return (
+            f'url = "https://cdn.modrinth.com/data/{project}/versions/{build}/mod.jar"\n'
+            f'[update.modrinth]\nmod-id = "{project}"\nversion = "{version}"\n'
+        )
 
-    def github(self, slug, tag):
-        return f'[update.github]\nslug = "{slug}"\ntag = "{tag}"\nbranch = "main"\n'
+    def github(self, slug, tag, downloaded=None):
+        build = quote(downloaded or tag, safe="")
+        return (
+            f'url = "https://github.com/{slug}/releases/download/{build}/mod.jar"\n'
+            f'[update.github]\nslug = "{slug}"\ntag = "{tag}"\nbranch = "main"\n'
+        )
 
     def publish(self, tag):
         self.git("add", "packs")
@@ -276,6 +286,52 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
 **Added**
 
 - 428-carpet [`carpet428-1.1.1+26.4`](https://github.com/428world/428-carpet/releases/tag/v1.1.1%2B26.4) (SMP)
+""",
+        )
+
+    def test_does_not_link_to_another_build_than_the_one_the_pack_downloads(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "a", "A", "a-2", update=self.modrinth("AANobbMI", "old", "new"))
+        self.write_mod("SMP", "b", "B", "b-2", update=self.github("428world/b", "v1", "v2"))
+        self.assert_notes(self.release("v1.0.0+26.4"), "- A `a-2` (SMP)\n- B `b-2` (SMP)\n")
+
+    def test_uses_the_display_name_of_each_pack(self):
+        for pack, name in (("CMP", "Lithium"), ("Client", "Lithium"), ("SMP", "Lithium Server")):
+            self.write_pack(pack)
+            self.write_mod(pack, "lithium", name, "lithium-1")
+            self.write_mod(pack, "krypton", name.replace("Lithium", "Krypton"), "krypton-1")
+        self.publish("v1.0.0+26.4")
+        for pack, name in (("CMP", "Lithium"), ("Client", "Lithium"), ("SMP", "Lithium Server")):
+            self.write_pack(pack, version="1.1.0")
+            self.write_mod(pack, "lithium", name, "lithium-2", "2")
+            (self.repo / "packs" / pack / "mods" / "krypton.pw.toml").unlink()
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            """\
+**Updated**
+
+- Lithium `lithium-1` → `lithium-2` (CMP, Client)
+- Lithium Server `lithium-1` → `lithium-2` (SMP)
+
+**Removed**
+
+- Krypton (CMP, Client)
+- Krypton Server (SMP)
+""",
+        )
+
+    def test_metadata_cannot_change_the_structure_of_the_notes(self):
+        self.write_pack("SMP")
+        self.write_mod("SMP", "a", r"# A\n\n## Fake", r"a`1\n\n# b")
+        self.write_mod("SMP", "b", "- B", "b-1", update=self.modrinth("x) y", "v(1"))
+        self.write_mod("SMP", "c", "1. C", "c-1")
+        result = self.release("v1.0.0+26.4")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout.partition("**Added**\n\n")[2],
+            r"""- \# A \#\# Fake `` a`1 # b `` (SMP)
+- \- B [`b-1`](https://modrinth.com/mod/x%29%20y/version/v%281) (SMP)
+- 1\. C `c-1` (SMP)
 """,
         )
 

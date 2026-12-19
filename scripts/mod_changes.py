@@ -2,11 +2,12 @@
 
 import re
 from dataclasses import dataclass, replace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from packs import PackError
 
-MARKDOWN = re.compile(r"[\\`*_~\[\]<>&]")
+# The last two parts are for list markers: "- " or "+ " at the start, and "1. " or "1) ".
+MARKDOWN = re.compile(r"[\\`*_~\[\]<>&#]|^[-+]|(?<=\d)[.)](?= )")
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,7 @@ class Mod:
                 version=contents["filename"].removesuffix(".jar"),
                 hash_format=contents["download"]["hash-format"],
                 hash=contents["download"]["hash"],
-                url=version_url(contents.get("update", {})),
+                url=version_url(contents.get("update", {}), contents["download"].get("url", "")),
             )
         except KeyError as error:
             raise PackError(f"Cannot read {path}: it has no {error}") from error
@@ -49,7 +50,7 @@ class Mod:
         return escaped(self.name)
 
     def linked_version(self) -> str:
-        return f"[`{self.version}`]({self.url})" if self.url else f"`{self.version}`"
+        return f"[{code(self.version)}]({self.url})" if self.url else code(self.version)
 
 
 @dataclass(frozen=True)
@@ -69,18 +70,35 @@ class PackContents:
 
 
 def escaped(text: str) -> str:
-    """Make Markdown show a text as written."""
-    return MARKDOWN.sub(r"\\\g<0>", text)
+    """Make Markdown show a text as written, on one line."""
+    return MARKDOWN.sub(r"\\\g<0>", " ".join(text.split()))
 
 
-def version_url(update: dict) -> str | None:
-    """The page of the build that a mod file installs, which has its changelog."""
+def code(text: str) -> str:
+    """Make Markdown show a text as code, on one line. Backticks in it need a longer fence."""
+    text = " ".join(text.split())
+    if "`" not in text:
+        return f"`{text}`"
+    fence = "`" * (max(map(len, re.findall("`+", text))) + 1)
+    return f"{fence} {text} {fence}"
+
+
+def version_url(update: dict, download: str) -> str | None:
+    """The page of the build that a mod file installs, which has its changelog.
+
+    None if the update data names another build than the download URL does.
+    """
     if source := update.get("modrinth"):
-        return f"https://modrinth.com/mod/{source['mod-id']}/version/{source['version']}"
-    if source := update.get("github"):
-        tag = quote(source["tag"], safe="")
-        return f"https://github.com/{source['slug']}/releases/tag/{tag}"
-    return None
+        project, version = source["mod-id"], source["version"]
+        build = f"https://cdn.modrinth.com/data/{project}/versions/{version}/"
+        page = f"https://modrinth.com/mod/{quote(project, safe='')}/version/{quote(version, safe='')}"
+    elif source := update.get("github"):
+        slug, tag = source["slug"], source["tag"]
+        build = f"https://github.com/{slug}/releases/download/{tag}/"
+        page = f"https://github.com/{quote(slug)}/releases/tag/{quote(tag, safe='')}"
+    else:
+        return None
+    return page if unquote(download).startswith(build) else None
 
 
 @dataclass(frozen=True, eq=False)
@@ -102,8 +120,9 @@ class ModChange:
 
     def _shown(self) -> tuple[str | None, ...]:
         if self.new is None:
-            return (self.file, None, None, None)
-        return (self.file, self.old and self.old.version, self.new.version, self.new.url)
+            return (self.file, self.old.name, None, None, None)
+        old_version = self.old and self.old.version
+        return (self.file, self.new.name, old_version, self.new.version, self.new.url)
 
     @property
     def kind(self) -> str:
@@ -122,9 +141,8 @@ class ModChange:
         elif self.old.version == self.new.version:
             change = f"{self.new.escaped_name()} {self.new.linked_version()}, JAR rebuilt"
         else:
-            change = (
-                f"{self.new.escaped_name()} `{self.old.version}` → {self.new.linked_version()}"
-            )
+            versions = f"{code(self.old.version)} → {self.new.linked_version()}"
+            change = f"{self.new.escaped_name()} {versions}"
         return f"- {change} ({', '.join(pack.escaped_title() for pack in packs)})"
 
 
