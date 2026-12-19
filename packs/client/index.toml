@@ -81,6 +81,11 @@ hash = "f1e46c17501f2778faee7a9389988b46689fff6a969c392f41fe262b72e80b6a"
 metafile = true
 
 [[files]]
+file = "mods/locator-heads.pw.toml"
+hash = "3bb05d48a528a42b559644d68363a8f691324f277d64a5670180adfc6625d463"
+metafile = true
+
+[[files]]
 file = "mods/malilib.pw.toml"
 hash = "0f6872038c9ce86805e11e07560c9384d5fa7fe5b4c315c48ec0807571b64fc2"
 metafile = true
