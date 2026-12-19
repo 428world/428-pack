@@ -35,7 +35,7 @@ You only import the instance once. At each launch it installs the latest release
 
 Do not select **Continue anyways**. It installs the new mods but keeps the old Minecraft or loader version, so the game may not start. The window appears again at the next launch.
 
-If the update fails, for example because you are offline, select **Continue without updating** to play with the mods you already have.
+If the update fails, for example because you are offline, select **Continue without updating** to play with the mods you already have. If only some mods fail, a window lists them instead. Select **Cancel launch**, then launch again when the connection works. Continuing can start the game with a mix of old and new mods.
 
 ### Modrinth app
 
@@ -54,7 +54,7 @@ If the update fails, for example because you are offline, select **Continue with
 
 You only import the file and add the hook once. At each launch the hook installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds, worlds and any mods you added yourself alone.
 
-If the update fails, for example because you are offline, a window appears. Select **Continue without updating** to play with the mods you already have. They can be older than the latest release.
+If the update fails, for example because you are offline, a window appears. Select **Continue without updating** to play with the mods you already have. They can be older than the latest release. If only some mods fail, a window lists them instead. Select **Cancel launch**, then launch again when the connection works. Continuing can start the game with a mix of old and new mods.
 
 **When the Minecraft or loader version changes**, the Modrinth app does not tell you, and the game may not start. The [release notes](https://github.com/428world/428-pack/releases) list both versions and say when they change. To change them in your instance:
 
