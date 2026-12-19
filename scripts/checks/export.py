@@ -1,6 +1,7 @@
 """Exports the Client pack for each launcher, as a release does, and discards the files.
 
-The Prism instance is also launched as far as its pre-launch command, which must install the pack.
+Each is also unpacked as its launcher does, and launched as far as its pre-launch command, which
+must install the pack. Members of the Modrinth app paste that command from the README.
 """
 
 import configparser
@@ -14,31 +15,76 @@ from pathlib import Path
 
 import tools
 from checks.install import EXPECTED_DIR, mod_list_problems
-from export_client import CLIENT, export_mrpack, export_prism
-from packs import Pack, PackError, read_toml
+from export_client import CLIENT, export_modrinth, export_prism
+from packs import ROOT, Pack, PackError, read_toml
 from site_under_test import Site
 
 # Written out here, not imported, because members' instances keep this URL forever.
 SITE_URL = "https://428world.github.io/428-pack"
 CLIENT_URL = f"{SITE_URL}/client/pack.toml"
 
+# The pre-launch hook that members paste into the Modrinth app. The README must have the same one.
+# It is a separate copy of the exporter's command on purpose, so that this check is independent.
+MODRINTH_HOOK = (
+    f'"$INST_JAVA" -jar packwiz-installer-bootstrap.jar --bootstrap-no-update {CLIENT_URL}'
+)
+MODRINTH_FILES = {
+    "modrinth.index.json",
+    "overrides/packwiz-installer-bootstrap.jar",
+    "overrides/packwiz-installer.jar",
+    "overrides/packwiz-licenses.txt",
+}
+
 
 def run(site: Site) -> list[str]:
-    problems = []
+    problems = readme_hook_problems((ROOT / "README.md").read_text(encoding="utf-8"))
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
-        try:
-            print(f"{export_mrpack(site.folder, folder).name}: ok", flush=True)
-        except PackError as error:
-            problems.append(str(error))
-        try:
-            exported = export_prism(site.folder, folder)
-            found = check_prism(site, exported, folder / "instance")
-            print(f"{exported.name}: {'failed' if found else 'ok'}", flush=True)
-            problems += [f"{exported.name}: {problem}" for problem in found]
-        except PackError as error:
-            problems.append(str(error))
+        for export, check in ((export_modrinth, check_modrinth), (export_prism, check_prism)):
+            try:
+                exported = export(site.folder, folder)
+                found = check(site, exported, folder / exported.stem)
+                print(f"{exported.name}: {'failed' if found else 'ok'}", flush=True)
+                problems += [f"{exported.name}: {problem}" for problem in found]
+            except PackError as error:
+                problems.append(str(error))
     return problems
+
+
+def readme_hook_problems(readme: str) -> list[str]:
+    """Compare the README's hook with the one that check_modrinth runs."""
+    hooks = [line.strip() for line in readme.splitlines() if "packwiz-installer-bootstrap.jar" in line]
+    if not hooks:
+        return [f"README.md does not have the Modrinth app's hook: {MODRINTH_HOOK}"]
+    return [
+        f"README.md has a hook that differs from the tested one: {hook}, expected {MODRINTH_HOOK}"
+        for hook in hooks
+        if hook != MODRINTH_HOOK
+    ]
+
+
+def check_modrinth(site: Site, exported: Path, instance: Path) -> list[str]:
+    """Unpack the .mrpack as the Modrinth app does, then run the hook."""
+    with zipfile.ZipFile(exported) as archive:
+        names = {name for name in archive.namelist() if not name.endswith("/")}
+        index = json.loads(archive.read("modrinth.index.json"))
+        archive.extractall(instance)
+    versions = Pack(CLIENT, site.folder / CLIENT).metadata()["versions"]
+    expected = {"minecraft": versions["minecraft"], "fabric-loader": versions["fabric"]}
+    problems = []
+    if index["dependencies"] != expected:
+        problems.append(f"modrinth.index.json has {index['dependencies']}, expected {expected}")
+    # packwiz-installer never removes a mod that it did not install, so the app must not add any.
+    problems += [f"linked file: {file['path']}" for file in index["files"]]
+    problems += [f"unexpected file: {name}" for name in sorted(names - MODRINTH_FILES)]
+    problems += [f"missing file: {name}" for name in sorted(MODRINTH_FILES - names)]
+    if problems:
+        return problems
+
+    # The app fills in the variables before it splits the command.
+    hook = MODRINTH_HOOK.replace("$INST_JAVA", tools.java())
+    command = shlex.split(hook.replace(CLIENT_URL, f"{site.url}/client/pack.toml"))
+    return install_problems(command, instance / "overrides", "the hook")
 
 
 def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
@@ -46,7 +92,6 @@ def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
     with zipfile.ZipFile(exported) as archive:
         archive.extractall(instance)
     game = instance / "minecraft"
-    shipped = [path for path in game.rglob("*") if path.is_file()]
     components = (instance / "mmc-pack.json").read_bytes()
     problems = check_versions(json.loads(components), Pack(CLIENT, site.folder / CLIENT))
 
@@ -54,18 +99,24 @@ def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
     if command.count(CLIENT_URL) != 1:
         return [*problems, f"the pre-launch command does not use {CLIENT_URL}: {command}"]
     variables = {"$INST_JAVA": tools.java(), CLIENT_URL: f"{site.url}/client/pack.toml"}
-    failure = tools.run_installer(
+    problems += install_problems(
         [variables.get(argument, argument) for argument in command], game, "the pre-launch command"
     )
-    if failure:
-        return [*problems, failure]
-
     if (instance / "mmc-pack.json").read_bytes() != components:
         problems.append("packwiz-installer changed the versions in mmc-pack.json")
+    return problems
+
+
+def install_problems(command: list[str], game: Path, name: str) -> list[str]:
+    """Run a pre-launch command in the game's folder, and compare the mods with the expected list."""
+    shipped = [path for path in game.rglob("*") if path.is_file()]
+    failure = tools.run_installer(command, game, name)
+    if failure:
+        return [failure]
     for path in shipped:
         path.unlink()
     expected = Counter(read_toml(EXPECTED_DIR / f"{CLIENT}.toml")["mods"])
-    return problems + mod_list_problems(expected, game)
+    return mod_list_problems(expected, game)
 
 
 def check_versions(components: dict, pack: Pack) -> list[str]:

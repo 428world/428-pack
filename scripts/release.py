@@ -170,6 +170,8 @@ def version_changes(before: dict[str, str], current: dict[str, str], previous: s
             *changes,
             ">",
             "> Prism Launcher members: accept the prompt to change versions at the next launch.",
+            "> Modrinth app members: [change the versions in your instance]"
+            "(https://github.com/428world/428-pack#modrinth-app) before the next launch.",
             "> Server operators: install the Fabric server with these versions before the restart.",
         ]
     )

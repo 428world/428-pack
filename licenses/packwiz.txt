@@ -1,4 +1,4 @@
-This Prism Launcher instance contains two programs by the packwiz project, unchanged:
+The 428 Client pack file contains two programs by the packwiz project, unchanged:
 
   packwiz-installer-bootstrap.jar  v0.0.3   https://github.com/packwiz/packwiz-installer-bootstrap
   packwiz-installer.jar            v0.5.14  https://github.com/packwiz/packwiz-installer

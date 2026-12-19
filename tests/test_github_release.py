@@ -144,7 +144,7 @@ class GitHubReleaseTest(unittest.TestCase):
         folder = Path(self.build_folder(tag))
         (folder / "assets").mkdir(parents=True, exist_ok=True)
         self.step("notes", tag, str(folder))
-        for name in (f"428-client-{tag[1:]}.mrpack", "428-client-prism.zip"):
+        for name in ("428-client-modrinth.mrpack", "428-client-prism.zip"):
             (folder / "assets" / name).touch()
         return str(folder)
 
@@ -187,7 +187,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertTrue(draft["draft"])
         self.assertIn("This is the first release", draft["notes"])
         self.assertCountEqual(
-            draft["assets"], ["428-client-1.0.0+26.4.mrpack", "428-client-prism.zip"]
+            draft["assets"], ["428-client-modrinth.mrpack", "428-client-prism.zip"]
         )
         self.step("publish", tag)
         self.assertEqual(self.published(), [tag])

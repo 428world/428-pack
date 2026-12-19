@@ -19,7 +19,7 @@ Download the file for your launcher from the [latest release](https://github.com
 | Launcher | File | Mod updates |
 |---|---|---|
 | [Prism Launcher](https://prismlauncher.org) | `428-client-prism.zip` | At each launch |
-| [Modrinth app](https://modrinth.com/app) | `428-client-<version>.mrpack` | By hand, for each release |
+| [Modrinth app](https://modrinth.com/app) | `428-client-modrinth.mrpack` | At each launch, after you [add a hook](#modrinth-app) |
 
 The pack includes [Axiom](https://modrinth.com/mod/axiom), which has its own license. **Read the [Axiom EULA](https://axiom.moulberry.com/eula) before you install the pack.** Installing Axiom means that you agree to it.
 
@@ -35,17 +35,45 @@ You only import the instance once. At each launch it installs the latest release
 
 Do not select **Continue anyways**. It installs the new mods but keeps the old Minecraft or loader version, so the game may not start. The window appears again at the next launch.
 
-If the update fails, for example because you are offline, select **Continue without updating** to play with the mods you already have.
+If the update fails, for example because you are offline, select **Continue without updating** to play with the mods you already have. If only some mods fail, a window lists them instead. Select **Cancel launch**, then launch again when the connection works. Continuing can start the game with a mix of old and new mods.
 
 ### Modrinth app
 
-1. Create a new instance and choose to add a modpack from a file.
-2. Choose the `.mrpack` file.
-3. Launch the instance.
+1. Select **Create new instance**, then **Upload a modpack**.
+2. Choose `428-client-modrinth.mrpack`. If the app warns about unknown files, select **Install anyway**.
+3. Open the instance. Select the gear icon (**Instance settings**) next to **Play**, then **Launch hooks**.
+4. Select **Customize**, then paste this command under **Pre-launch**. Copy all of it, with the quotes. It is the same on Windows, macOS and Linux:
 
-**The Modrinth app does not update the pack.** For each new release, download the new `.mrpack` and import it in the same way. To hear about releases, select **Watch > Custom > Releases** on this repo's GitHub page.
+   ```
+   "$INST_JAVA" -jar packwiz-installer-bootstrap.jar --bootstrap-no-update https://428world.github.io/428-pack/client/pack.toml
+   ```
 
-Each import makes a new instance. To keep your settings and keybinds, copy `options.txt` and the `config` folder from the old instance's folder to the new one before you launch it. Copy the `saves` folder too if you have singleplayer worlds. Delete the old instance only when the new one works.
+5. Launch the instance. The hook downloads the mods before the game starts, so the first launch takes longer.
+
+**Without the hook, the game starts with no mods.** The file does not contain them. If your mods are missing, check steps 3 and 4.
+
+You only import the file and add the hook once. At each launch the hook installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds, worlds and any mods you added yourself alone.
+
+If the update fails, for example because you are offline, a window appears. Select **Continue without updating** to play with the mods you already have. They can be older than the latest release. If only some mods fail, a window lists them instead. Select **Cancel launch**, then launch again when the connection works. Continuing can start the game with a mix of old and new mods.
+
+**When the Minecraft or loader version changes**, the Modrinth app does not tell you, and the game may not start. The [release notes](https://github.com/428world/428-pack/releases) list both versions and say when they change. To change them in your instance:
+
+1. Open **Instance settings > Installation**.
+2. Select **Unlink modpack**, then **Unlink** to confirm. This keeps your hook, settings and worlds, and the hook still updates the mods. You only do this once per instance.
+3. Select **Edit**, choose the Minecraft and Fabric versions from the release notes, then select **Save**.
+4. Launch the instance again.
+
+**If the game does not start, but your instance already has the versions in the release notes**, the notes for the newest release may not be public yet. Open the Client pack's [`pack.toml`](https://428world.github.io/428-pack/client/pack.toml). If your browser downloads it, open it in a text editor, such as Notepad. The versions under `[versions]` are the ones that the latest mods need. Use them in step 3.
+
+#### If you have an instance from an older `.mrpack`
+
+Older files have a version in their name, such as `428-client-1.2.0+26.4.mrpack`. Their instances do not update.
+
+**Do not add the hook to the old instance.** The hook does not remove the mods that came with the old file, so you could get two builds of the same mod. Move to a new instance instead:
+
+1. Import the new file and add the hook, as in steps 1 to 4 of [Modrinth app](#modrinth-app), but do not launch the new instance yet.
+2. Copy `options.txt` and the `config` folder from the old instance's folder to the new one, to keep your settings and keybinds. Copy the `saves` folder too if you have singleplayer worlds. To find an instance's folder, right-click the instance and select **Open folder**. Do not copy the `mods` folder. If you added extra mods yourself, add them again in the new instance.
+3. Launch the new instance. Delete the old one only when the new one works.
 
 ## Maintaining the packs
 
@@ -138,8 +166,16 @@ The same command runs on every pull request and before each release is published
 
 The check also exports the Client pack in the two forms that members download:
 
-- **An `.mrpack`**, for the Modrinth app. The check fails if it leaves out a mod, or contains a file instead of a link to its download.
-- **A Prism Launcher instance**. It contains no mods, only a command that installs them before each launch. The check runs that command against the site it built. It fails if the installed mods are not the expected ones, or if the instance has the wrong pack URL, Minecraft version or loader version.
+- **`428-client-modrinth.mrpack`**, for the Modrinth app. Members add the command themselves, as a hook, because an `.mrpack` cannot contain one.
+- **`428-client-prism.zip`**, a Prism Launcher instance. It contains the command.
+
+Neither contains mods or links to them. Both contain packwiz-installer, and the command runs it before each launch to install the mods. The check runs each command against the site it built. It fails if:
+
+- The installed mods are not the expected ones.
+- A file has the wrong Minecraft or loader version.
+- The Prism instance has the wrong pack URL.
+- The `.mrpack` links to or contains a mod.
+- The hook in [Modrinth app](#modrinth-app) is missing, or differs from `MODRINTH_HOOK` in `scripts/checks/export.py`. To change the hook, change both.
 
 The check deletes both files. To keep them, for example to try them in a launcher:
 
@@ -150,17 +186,17 @@ python3 scripts/export_client.py site export
 
 `site` must be empty or missing. Git ignores `site` and `export`.
 
-The Prism instance uses the released pack's URL, so before the first release it has nothing to install.
+The Prism instance and the hook both use the released pack's URL, so before the first release they have nothing to install. The `.mrpack` itself does not contain the URL.
 
 ### Update packwiz-installer
 
-Members run packwiz-installer and its bootstrap at every launch, so both are pinned by version and SHA-256, and both are in the Prism instance. The instance never downloads a newer one by itself. Members who already have an instance keep its version until they import the instance again.
+Members run packwiz-installer and its bootstrap at every launch, so both are pinned by version and SHA-256, and both are in the two Client pack files. An instance never downloads a newer one by itself. Members who already have an instance keep its version until they import the file again.
 
 To change a version, edit all of these in one pull request:
 
-- `scripts/tools.py`: the URL and SHA-256 that the check and the Prism instance use.
+- `scripts/tools.py`: the URL and SHA-256 that the check and the two Client pack files use.
 - `server/start.sh`: the same URL and SHA-256, for SMP and CMP. The check fails if they differ from `scripts/tools.py`. After the release, download the script again in [SMP and CMP](#running-smp-and-cmp), because installing a pack does not replace it.
-- `licenses/packwiz.txt`: the license notices. They go in the instance because the licenses require it.
+- `licenses/packwiz.txt`: the license notices. They go in both files because the licenses require it.
 
 ### Add a pack
 
@@ -208,7 +244,7 @@ The new tag starts the release workflow, which does the following, in this order
 
 1. Checks the tag and runs the full check.
 2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
-3. Publishes the site it checked. SMP, CMP and Prism members get the new mods from now on.
+3. Publishes the site it checked. SMP, CMP and members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
 The release workflow stops before it publishes anything if:
@@ -234,7 +270,7 @@ If you give up on a failed release, first find out whether it is live. Look at e
 Then:
 
 - **If it is not live**, delete the draft under **Releases**.
-- **If it is live**, SMP, CMP and Prism members already get the new mods, but the Modrinth download is still the old one. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so they leave out anything that the failed release changed and the new one changed back. If that includes mods, or the Minecraft or loader version, edit the notes to say what changed back.
+- **If it is live**, SMP, CMP and members already get the new mods. Deleting the draft does not undo this. Release the mods you want, such as those of the previous release, under a new, higher version. Delete the draft once that release is published. The new notes compare with the last published release, so they leave out anything that the failed release changed and the new one changed back. If that includes mods, or the Minecraft or loader version, edit the notes to say what changed back.
 
 ### Pack URLs
 

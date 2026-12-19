@@ -118,6 +118,8 @@ class ReleaseTest(unittest.TestCase):
             "[!IMPORTANT]",
             "Minecraft changed from 26.4 to 26.5",
             "Fabric loader changed from 0.20.1 to 0.21.0",
+            "\n> Modrinth app members: [change the versions in your instance]"
+            "(https://github.com/428world/428-pack#modrinth-app) before the next launch.\n",
         )
 
     def test_flags_only_the_loader_when_only_the_loader_changed(self):
