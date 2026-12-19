@@ -75,9 +75,10 @@ def packs_at(tag: str) -> dict[str, PackContents]:
         for file in files:
             match = re.fullmatch(r"packs/([^/]+)/mods/([^/]+\.pw\.toml)", file)
             if match and match[1] in packs:
-                packs[match[1]].mods[match[2]] = Mod.from_toml(
-                    toml_at(tag_hash, file), f"{file} at {tag}"
-                )
+                contents = toml_at(tag_hash, file)
+                # It only gives the link, which the notes never show for an old version.
+                contents.pop("update", None)
+                packs[match[1]].mods[match[2]] = Mod.from_toml(contents, f"{file} at {tag}")
         return packs
     except (subprocess.CalledProcessError, ValueError) as error:
         detail = getattr(error, "stderr", None) or error

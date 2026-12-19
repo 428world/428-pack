@@ -396,6 +396,29 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
             self.release("v1.0.0+26.4"), "Cannot read", "carpet.pw.toml", "hash-format"
         )
 
+    def test_ignores_incomplete_update_data_in_the_previous_release(self):
+        incomplete = '[update.modrinth]\nmod-id = "AANobbMI"\n'
+        self.write_pack("SMP")
+        for file, name in (("a", "Kept"), ("b", "Changed"), ("c", "Gone")):
+            self.write_mod("SMP", file, name, f"{file}-1", update=incomplete)
+        self.publish("v1.0.0+26.4")
+        self.write_pack("SMP", version="1.1.0")
+        self.write_mod("SMP", "a", "Kept", "a-1")
+        self.write_mod("SMP", "b", "Changed", "b-2", "2")
+        (self.repo / "packs/SMP/mods/c.pw.toml").unlink()
+        self.assert_mod_changes(
+            self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4"),
+            """\
+**Updated**
+
+- Changed `b-1` → `b-2` (SMP)
+
+**Removed**
+
+- Gone (SMP)
+""",
+        )
+
     def test_stops_when_a_mod_file_of_the_previous_release_cannot_be_read(self):
         file = self.repo / "packs/SMP/mods/carpet.pw.toml"
         for number, contents in enumerate((b"<<<<<<< HEAD", b"\xff", b'name = "Carpet"')):
