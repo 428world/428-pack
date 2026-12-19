@@ -17,6 +17,7 @@ mods = [
     "itemscroller",
     "litematica",
     "lithium",
+    "locator-heads",
     "malilib",
     "matlib",
     "minihud",
