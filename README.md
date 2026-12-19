@@ -56,12 +56,14 @@ You only import the file and add the hook once. At each launch the hook installs
 
 If the update fails, for example because you are offline, a window appears. Select **Continue without updating** to play with the mods you already have. They can be older than the latest release.
 
-**When the Minecraft or loader version changes**, the Modrinth app does not tell you, and the game may not start. The [release notes](https://github.com/428world/428-pack/releases) list both versions and say when they change. If the game does not start and the notes show no change, open the [Client pack's file](https://428world.github.io/428-pack/client/pack.toml). The versions under `[versions]` are always the ones that your mods need. To change them in your instance:
+**When the Minecraft or loader version changes**, the Modrinth app does not tell you, and the game may not start. The [release notes](https://github.com/428world/428-pack/releases) list both versions and say when they change. To change them in your instance:
 
 1. Open **Instance settings > Installation**.
 2. Select **Unlink modpack**, then **Unlink** to confirm. This keeps your hook, settings and worlds, and the hook still updates the mods. You only do this once per instance.
-3. Select **Edit**, choose the Minecraft and Fabric versions from the release notes or that file, then select **Save**.
+3. Select **Edit**, choose the Minecraft and Fabric versions from the release notes, then select **Save**.
 4. Launch the instance again.
+
+**If the game does not start, but your instance already has the versions in the release notes**, the notes for the newest release may not be public yet. Open the Client pack's [`pack.toml`](https://428world.github.io/428-pack/client/pack.toml). If your browser downloads it, open it in a text editor, such as Notepad. The versions under `[versions]` are the ones that the latest mods need. Use them in step 3.
 
 #### If you have an instance from an older `.mrpack`
 
