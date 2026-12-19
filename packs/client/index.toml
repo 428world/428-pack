@@ -126,6 +126,11 @@ hash = "5d9f7fbef684d56187ae3da85b0891229657aa64170904c23404a644f8c07701"
 metafile = true
 
 [[files]]
+file = "mods/xaeros-minimap.pw.toml"
+hash = "02d52352b7b1eff2eb5eaa151ad2638ac53897857b8caf89d89a05096eecd06c"
+metafile = true
+
+[[files]]
 file = "mods/yacl.pw.toml"
 hash = "82ab906b13ddca91868dc285709222d775797d77fc60375ec3f0fa973c9e2526"
 metafile = true
