@@ -90,15 +90,15 @@ def version_url(update: dict, download: str) -> str | None:
     """
     if source := update.get("modrinth"):
         project, version = source["mod-id"], source["version"]
-        build = f"https://cdn.modrinth.com/data/{project}/versions/{version}/"
+        build = f"https://cdn.modrinth.com/data/{project}/versions/{version}"
         page = f"https://modrinth.com/mod/{quote(project, safe='')}/version/{quote(version, safe='')}"
     elif source := update.get("github"):
         slug, tag = source["slug"], source["tag"]
-        build = f"https://github.com/{slug}/releases/download/{tag}/"
+        build = f"https://github.com/{slug}/releases/download/{tag}"
         page = f"https://github.com/{quote(slug)}/releases/tag/{quote(tag, safe='')}"
     else:
         return None
-    return page if unquote(download).startswith(build) else None
+    return page if unquote(download.rpartition("/")[0]) == build else None
 
 
 @dataclass(frozen=True, eq=False)

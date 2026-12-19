@@ -293,7 +293,10 @@ Minecraft 26.4, Fabric loader 0.20.1. These versions have not changed since v1.0
         self.write_pack("SMP")
         self.write_mod("SMP", "a", "A", "a-2", update=self.modrinth("AANobbMI", "old", "new"))
         self.write_mod("SMP", "b", "B", "b-2", update=self.github("428world/b", "v1", "v2"))
-        self.assert_notes(self.release("v1.0.0+26.4"), "- A `a-2` (SMP)\n- B `b-2` (SMP)\n")
+        self.write_mod("SMP", "c", "C", "c-2", update=self.github("428world/c", "v1", "v1/beta"))
+        self.assert_notes(
+            self.release("v1.0.0+26.4"), "- A `a-2` (SMP)\n- B `b-2` (SMP)\n- C `c-2` (SMP)\n"
+        )
 
     def test_uses_the_display_name_of_each_pack(self):
         for pack, name in (("CMP", "Lithium"), ("Client", "Lithium"), ("SMP", "Lithium Server")):
