@@ -7,7 +7,8 @@ It does what Fabric installer 1.1.2 and Fabric loader 0.20.1 were seen to do:
 - The server runs the Minecraft JAR that the system property fabric.gameJarPath names. Without the
   property, it runs server.jar in the current folder.
 
-If OFFLINE_FILE exists, downloads fail. Each download adds a line to DOWNLOADS_FILE.
+If OFFLINE_FILE exists, downloads fail. Each download adds a line to DOWNLOADS_FILE. The Minecraft JAR
+says that it needs the Java version in NEEDED_JAVA, or 25.
 """
 
 import json
@@ -19,8 +20,9 @@ from pathlib import Path
 
 def write_server(folder: Path, minecraft: str, loader: str) -> None:
     write_launcher(folder, loader)
+    version = {"id": minecraft, "java_version": int(os.environ.get("NEEDED_JAVA", "25"))}
     with zipfile.ZipFile(folder / "server.jar", "w") as jar:
-        jar.writestr("version.json", json.dumps({"id": minecraft, "java_version": 25}))
+        jar.writestr("version.json", json.dumps(version))
 
 
 def write_launcher(folder: Path, loader: str) -> None:

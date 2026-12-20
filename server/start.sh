@@ -256,6 +256,34 @@ install_server() {
     mv "$incomplete_server" "$folder"
 }
 
+# The Java version that a server JAR needs, or nothing if it does not state one.
+needed_java() {
+    python3 -I -c '
+import json, sys, zipfile
+print(int(json.loads(zipfile.ZipFile(sys.argv[1]).read("version.json"))["java_version"]))' "$1" 2>/dev/null || true
+}
+
+# The installed Java version, such as 25. Java 8 calls itself 1.8.
+installed_java() {
+    java -XshowSettings:properties -version 2>&1 |
+        sed -n 's/^ *java\.specification\.version = \(1\.\)\{0,1\}\([0-9][0-9]*\).*/\2/p'
+}
+
+# Returns if Java is new enough for a server that was just installed. Otherwise it changes no mods,
+# and starts the installed release. The new server stays, so that later starts do not download it.
+check_java() {
+    # This server has already been switched to, so there is no other release to start.
+    [ "$1" != "$(installed_server)" ] || return 0
+    needed=$(needed_java "$(server_folder "$1")/server.jar")
+    installed=$(installed_java)
+    if [ -n "$needed" ] && [ -n "$installed" ] && [ "$installed" -ge "$needed" ]; then
+        return
+    fi
+    say "Minecraft ${1% *} needs Java ${needed:-unknown} or newer, but Java ${installed:-unknown} is installed."
+    say "Change the Docker image to one with Java ${needed:-unknown} or newer, then start again to finish the install."
+    start_installed_release "Java is too old for Minecraft ${1% *}, so no mods were changed"
+}
+
 # An interruption can leave an old server half deleted, so it must not keep its name.
 delete_old_servers() {
     rm -rf "$incomplete_server"
@@ -325,6 +353,7 @@ install_pack() {
     check_versions "$pack"
     [ -n "$(running_versions)" ] || : >"$new_server"
     install_server "$pack"
+    check_java "$pack"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
     # Does something only if the script was killed while packwiz-installer ran.

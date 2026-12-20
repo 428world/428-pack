@@ -25,10 +25,15 @@ from tests import fabric_stand_in  # noqa: E402
 
 SETTINGS = ("PACK_URL", "JAVA_OPTIONS", "ALLOW_MINECRAFT", "SERVER_JAR", "SKIP_PACK_UPDATE")
 OLD_SERVER_FILES = ("server.jar", "fabric-server-launch.jar")
+# Real Java runs, but says that its version is the one in INSTALLED_JAVA, or 25.
 JAVA = """#!/bin/sh
 case " $* " in
 *"/fabric-installer-"* | *"fabric-server-launch.jar "*)
     exec "{python}" -I "{stand_in}" "$@" ;;
+*" -version "*)
+    "{java}" "$@" 2>&1 |
+        sed "s/ java.specification.version = .*/ java.specification.version = ${{INSTALLED_JAVA:-25}}/" >&2
+    exit ;;
 esac
 exec "{java}" "$@"
 """
@@ -525,6 +530,34 @@ class ServerStartTest(unittest.TestCase):
         self.assertEqual(len(list(self.server.rglob("server.jar"))), 1)
         # The upgrade is done, so a later start needs no approval.
         self.assert_started(self.start(), "26.10", "0.21.0")
+
+    def test_an_approved_upgrade_waits_until_java_is_new_enough(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        self.release(minecraft="26.5", alpha="2")
+        for downloads in (["26.5 0.20.1"], []):
+            result = self.start(ALLOW_MINECRAFT="26.5", NEEDED_JAVA="29")
+            self.assert_started(result)
+            self.assertIn(
+                "Minecraft 26.5 needs Java 29 or newer, but Java 25 is installed", result.stdout
+            )
+            self.assertIn("Change the Docker image", result.stdout)
+            self.assertEqual(self.installed(), ["alpha-1.jar"])
+            self.assertEqual(self.server_downloads(), downloads)
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.5", INSTALLED_JAVA="29"), "26.5")
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
+        self.assertEqual(self.server_downloads(), [])
+
+    def test_a_new_server_installs_no_mods_until_java_is_new_enough(self):
+        self.release(alpha="1")
+        result = self.start(INSTALLED_JAVA="1.8")
+        self.assert_not_started(
+            result, "needs Java 25 or newer, but Java 8 is installed", "Change the Docker image"
+        )
+        self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        self.assertEqual(self.installed(), [])
+        self.assert_started(self.start())
+        self.assertEqual(self.server_downloads(), [])
 
     def test_a_failed_server_download_changes_no_mods_and_is_tried_again(self):
         self.release(alpha="1")

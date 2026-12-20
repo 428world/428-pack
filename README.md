@@ -371,6 +371,7 @@ The script installs each combination of Minecraft and loader version in its own 
 | Another loader version, older or newer | Installs it, updates the mods, starts the new server and deletes the old one |
 | A newer Minecraft version, [approved](#approve-a-minecraft-upgrade) | Upgrades the server and the mods in one start |
 | A newer Minecraft version, not approved | Changes nothing and starts the installed release. The console shows how to approve |
+| An approved Minecraft version that needs a newer Java | Changes no mods and starts the installed release. The console shows [what to do](#if-java-is-too-old) |
 | An older Minecraft version | Changes nothing and does not start, even if that version is approved |
 
 In the last case, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) starts the release that is already installed. Versions are compared by their numbers, so 26.10 is newer than 26.9.
@@ -396,6 +397,16 @@ You can leave the setting in place afterwards. It only approves that version, so
 **If an approved upgrade is interrupted**, keep the setting and start again, so that the upgrade can finish. If it has already changed mods and you remove the setting, the script does not start.
 
 **If the installed Minecraft version is unknown**, for example because `server.jar` is missing, the script also needs approval, and does not start without it. Never approve a version that is older than the one the world was last played on, because the script cannot check that here.
+
+### If Java is too old
+
+A new Minecraft version can need a newer Java, which comes with the Docker image. The script checks this before it changes any mods. If Java is too old, it keeps the new server that it downloaded and starts the installed release. The console shows the Java version that is needed and the installed one. To finish the upgrade:
+
+1. Stop SMP or CMP and back it up again, because it was played on since the last backup.
+2. Change the container to a `mcdreforged/mcdreforged-temurin` image with the Java version that is needed, or a newer one. The number after `jdk` in the image's tag is its Java version.
+3. Keep `ALLOW_MINECRAFT` and start again. The script does not download the new server again.
+
+A new server has no installed release, so it does not start until you change the image. The same is true for a server that you are [moving to the new start script](#move-an-existing-server-to-the-new-start-script).
 
 ### Move an existing server to the new start script
 
