@@ -1,15 +1,15 @@
 name = "428-carpet"
-filename = "carpet428-1.1.1+26.4.jar"
+filename = "carpet428-1.2.0+26.4.jar"
 side = "both"
 
 [download]
-url = "https://github.com/428world/428-carpet/releases/download/v1.1.1%2B26.4/carpet428-1.1.1%2B26.4.jar"
+url = "https://github.com/428world/428-carpet/releases/download/v1.2.0%2B26.4/carpet428-1.2.0%2B26.4.jar"
 hash-format = "sha256"
-hash = "85bf0736c8f1d276d8adfefdee72919a6f551d13156ca4c5fc76c1a8bb9c626c"
+hash = "80a3b3d98aa366a25400809e94574ed7abf05924e1eedfe558fb170e867491cf"
 
 [update]
 [update.github]
 branch = "26.4"
 regex = "^.+(?<!-api|-dev|-dev-preshadow|-sources)\\.jar$"
 slug = "428world/428-carpet"
-tag = "v1.1.1+26.4"
+tag = "v1.2.0+26.4"
