@@ -259,7 +259,7 @@ The workflow checks the tag in the same way and creates it on the commit it chec
 The new tag starts the release workflow, which does the following, in this order:
 
 1. Checks the tag and runs the full check.
-2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
+2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. For a new Minecraft version, they show operators the exact `ALLOW_MINECRAFT` setting and tell them to make a backup first. If only the loader version changed, they say that SMP and CMP install it at their next start, without approval. If neither changed, they ask for no action. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
