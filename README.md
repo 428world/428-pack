@@ -205,6 +205,15 @@ To change a version, edit all of these in one pull request:
 - `server/start.sh`: the same URL and SHA-256, for SMP and CMP. The check fails if they differ from `scripts/tools.py`. After the release, download the script again in [SMP and CMP](#running-smp-and-cmp), because installing a pack does not replace it.
 - `licenses/packwiz.txt`: the license notices. They go in both files because the licenses require it.
 
+### Update the Fabric installer
+
+The start script runs the Fabric installer to install Minecraft and Fabric on SMP and CMP. It is pinned by URL and SHA-256. To change its version, edit both of these in one pull request. The check fails if they differ:
+
+- `scripts/tools.py`: the URL and SHA-256 that the check uses.
+- `server/start.sh`: the same URL and SHA-256, and the JAR's name in the command that runs it.
+
+Compare the SHA-256 with the one that Fabric publishes, at the installer's URL with `.sha256` added. The tests replace the installer, so also run the new start script once in an empty folder, until the server asks you to accept the EULA. After the release, download the script again in [SMP and CMP](#running-smp-and-cmp).
+
 ### Add a pack
 
 1. Create `packs/<pack>` and run `packwiz init` in it.
@@ -310,10 +319,10 @@ The workflow on `main` is what limits releases to admins. Before you give write 
 
 ## Running SMP and CMP
 
-SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, then starts Fabric. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods.
+SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, with the Minecraft and Fabric loader versions that the pack names, then starts that server. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods and no server files.
 
 > [!WARNING]
-> Any start of SMP or CMP can change its mods, including a restart after a crash or a reboot. Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`.
+> Any start of SMP or CMP can change its mods and its Fabric loader, including a restart after a crash or a reboot. Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`. `mods/pack-versions.txt` records the Minecraft and loader versions that the mods were made for.
 
 The commands below run inside the container, in the server folder: `/mcdr/server`, unless you changed `working_directory` in MCDReforged's `config.yml`.
 
@@ -329,15 +338,16 @@ Do this once for SMP and once for CMP.
    mv mods/*.jar mods-before-pack/
    ```
 
-3. [Install the Fabric server](#install-the-fabric-server).
-4. Download the start script, using the tag of the latest release:
+3. Download the start script, using the tag of the latest release:
 
    ```sh
    curl -fLO https://raw.githubusercontent.com/428world/428-pack/v1.0.0+26.4/server/start.sh
    ```
 
    Installing a release does not replace this script. Download it again if a later release changes it.
-5. In MCDReforged's `config.yml`, set the start command and these settings. Use `smp` or `cmp` in the URL:
+
+   If `SERVER_JAR` is set from an older setup, remove it. The script does not start while it has a value.
+4. In MCDReforged's `config.yml`, set the start command and these settings. Use `smp` or `cmp` in the URL:
 
    ```yaml
    start_command: sh start.sh
@@ -348,21 +358,32 @@ Do this once for SMP and once for CMP.
    ```
 
    `JAVA_OPTIONS` sets the Minecraft server's memory and any other Java options. Without it, the Minecraft server gets 4 GB. The comments in the script list every setting. You can also set them as environment variables of the container, but `config.yml` wins if a setting is in both.
-6. [Supply the Velocity forwarding secret](#supply-the-velocity-forwarding-secret).
-7. Start SMP or CMP. On a new install, Minecraft stops the first time and asks you to accept [its EULA](https://aka.ms/MinecraftEULA). Read it, and accept it yourself in `eula.txt`.
+5. [Supply the Velocity forwarding secret](#supply-the-velocity-forwarding-secret).
+6. Start SMP or CMP. The script installs Minecraft and Fabric first, so you do not run the Fabric installer. On a new install, Minecraft stops the first time and asks you to accept [its EULA](https://aka.ms/MinecraftEULA). Read it, and accept it yourself in `eula.txt`.
 
-### Install the Fabric server
+### How Minecraft and Fabric are installed
 
-The pack does not install Minecraft or Fabric. Install exactly the versions under `[versions]` in the pack's `pack.toml`, which are also in the release notes. For Minecraft 26.4 and Fabric loader 0.20.1:
+The script installs each combination of Minecraft and loader version in its own folder, in `.packwiz/servers`. The world, `mods`, `config` and `eula.txt` stay in the server folder.
 
-```sh
-curl -fLO https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar
-java -jar fabric-installer-1.1.2.jar server -mcversion 26.4 -loader 0.20.1 -downloadMinecraft
-```
+| The released pack has | What the script does |
+|---|---|
+| The same versions | Starts the server. It downloads no server files |
+| Another loader version, older or newer | Installs it, updates the mods, starts the new server and deletes the old one |
+| Another Minecraft version | Changes nothing and does not start. The console shows both pairs of versions |
 
-This creates `fabric-server-launch.jar`, which the start script runs, and `server.jar`. It does not touch the world or the mods.
+In the last case, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) starts the release that is already installed.
 
-**When a release changes the Minecraft or loader version, do this by hand before you restart SMP or CMP.** The release notes flag such a release. For each of the two, stop it, back up the world, run the installer with the new versions, then start it. Until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start): any restart without it, even after a crash, would install mods made for the new versions.
+### Move an existing server to the new start script
+
+Older start scripts ran a Fabric server that you installed by hand. To move SMP or CMP over, do this once on each:
+
+1. Make sure that its Minecraft version is the one in the latest release. **Do this before a release that changes Minecraft**: the new script only moves a server over if the `server.jar` in the server folder has the same Minecraft version as the pack. The loader version can differ.
+2. Stop it and back up its world, `mods` and `packwiz.json`.
+3. Download the new `start.sh`, as in [Switch SMP or CMP to its pack](#switch-smp-or-cmp-to-its-pack).
+4. Remove `SERVER_JAR` from `config.yml` and from the container's environment variables, if it is there.
+5. Start it. `SKIP_PACK_UPDATE` does not work until this start succeeds, because the script has no server of its own yet.
+
+The script leaves the old server files in place and no longer uses them. Once the server has started with the new script, you can delete them from the server folder: `server.jar`, `fabric-server-launch.jar`, `fabric-server-launcher.properties`, and the `libraries` and `versions` folders. Do not delete them earlier, because the script reads the Minecraft version from `server.jar`.
 
 ### Supply the Velocity forwarding secret
 
@@ -375,9 +396,9 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If SMP or CMP does not start
 
-If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
+If the pack or its server cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
-To start with the mods that are already installed, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
+To start with the mods and the server that are already installed, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
 
 ```yaml
   SKIP_PACK_UPDATE: "1"
@@ -385,7 +406,7 @@ To start with the mods that are already installed, for example during a GitHub o
 
 Remove the setting after the outage, or SMP or CMP never installs a release again.
 
-The script refuses this setting if there is no installed pack to start with. If the first install fails, fix the cause and start again.
+The script refuses this setting if there is no installed pack to start with, if it has not installed a server yet, or if `mods/pack-versions.txt` does not name the installed server. If the first install fails, fix the cause and start again.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 

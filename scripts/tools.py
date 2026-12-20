@@ -30,6 +30,10 @@ BOOTSTRAP = Tool(
     f"{RELEASES}/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar",
     "a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c",
 )
+FABRIC_INSTALLER = Tool(
+    "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",
+    "61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f",
+)
 
 
 def packwiz() -> str:

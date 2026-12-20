@@ -1,14 +1,14 @@
 #!/bin/sh
-# Installs the latest release of a pack, then starts the Fabric server in the current folder.
+# Installs the latest release of a pack, with the Minecraft and Fabric loader versions it names,
+# then starts that Fabric server in the current folder.
 # MCDReforged runs this at every server start. The README explains how to set it up.
 #
 # Settings, as environment variables:
 #   PACK_URL          URL of the server's pack.toml. Required.
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
-#   SERVER_JAR        JAR that starts the Fabric server. Default: fabric-server-launch.jar
-#   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed.
-#                     Refused if there is no installed pack, or while a failed install
-#                     has changed only some of the mods.
+#   SKIP_PACK_UPDATE  Set to 1 to start with the mods and server that are already installed.
+#                     Refused if there is no installed pack or server, if they do not belong
+#                     together, or while a failed install has changed only some of the mods.
 set -eu
 
 tools=.packwiz
@@ -17,6 +17,21 @@ github=https://github.com/packwiz
 mods_before=$tools/mods-before
 # The pack's mods before an install, until those that left the pack are deleted.
 pack_mods_before=$tools/pack-mods-before
+# The mods just before packwiz-installer ran, until it succeeds or its added mods are remembered.
+mods_before_run=$tools/mods-before-run
+# The pack.toml whose versions were checked.
+checked_pack=$tools/pack.toml
+# Each server that the script installed, in a folder named after its versions.
+servers=$tools/servers
+# A server that is not complete: the script is still installing it, or deleting it.
+incomplete_server=$servers/incomplete
+# The versions of the server to start, such as "26.4 0.20.1".
+current_server=$servers/current
+# The versions that the installed mods were made for. It is in the mods folder, so that a backup
+# of the mods contains it.
+mods_versions=mods/pack-versions.txt
+# Exists until the first install on a new server succeeds.
+new_server=$tools/new-server
 
 say() {
     echo "[start.sh] $*"
@@ -27,11 +42,16 @@ stop() {
     if half_installed; then
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
-    elif ! has_installed_pack; then
-        rm -f "$mods_before"
+        exit 1
+    fi
+    rm -f "$mods_before"
+    if ! has_installed_pack; then
         say "There is no installed pack to start with, so an install must succeed first."
+    elif [ -z "$(installed_server)" ]; then
+        say "The script has not installed a server yet, so an install must succeed first."
+    elif ! mods_match_server; then
+        say "The installed mods were not made for the installed server, so an install must succeed first."
     else
-        rm -f "$mods_before"
         say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
     fi
     exit 1
@@ -79,6 +99,149 @@ fetch() {
     has_sha256 "$tools/$name" "$2" || stop "$name from $1 has the wrong SHA-256"
 }
 
+# Versions are passed around as one string, with Minecraft first, such as "26.4 0.20.1".
+describe() {
+    echo "Minecraft ${1% *}, Fabric loader ${1#* }"
+}
+
+server_folder() {
+    echo "$servers/${1% *}-${1#* }"
+}
+
+is_complete_server() {
+    [ -f "$1/fabric-server-launch.jar" ] && [ -f "$1/server.jar" ]
+}
+
+# The versions of the server that the script installed and switched to, or nothing.
+installed_server() {
+    [ -f "$current_server" ] || return 0
+    versions=$(cat "$current_server")
+    ! is_complete_server "$(server_folder "$versions")" || echo "$versions"
+}
+
+mods_match_server() {
+    [ -f "$mods_versions" ] && [ "$(cat "$mods_versions")" = "$(installed_server)" ]
+}
+
+# Replaces a file in one step, so that an interruption cannot leave half of it.
+write_file() {
+    [ ! -f "$1" ] || [ "$(cat "$1")" != "$2" ] || return 0
+    { printf '%s\n' "$2" >"$1.new" && mv -f "$1.new" "$1"; } || stop "could not write $1"
+}
+
+# The Minecraft version of a server JAR, or "unknown".
+jar_minecraft() {
+    python3 -I -c '
+import json, sys, zipfile
+print(json.loads(zipfile.ZipFile(sys.argv[1]).read("version.json"))["id"].split()[0])' "$1" 2>/dev/null ||
+        echo unknown
+}
+
+# The versions that pack.toml names. One that is missing or has another form is "unknown".
+pack_versions() {
+    python3 -I -c '
+import re, sys, tomllib
+try:
+    versions = dict(tomllib.load(open(sys.argv[1], "rb"))["versions"])
+except (ValueError, KeyError, TypeError):
+    versions = {}
+number = r"[0-9]+(\.[0-9]+)+"
+forms = {"minecraft": number, "fabric": number + r"([-+][0-9A-Za-z.+-]+)?"}
+found = [str(versions.get(name)) for name in forms]
+print(*(v if re.fullmatch(form, v) else "unknown" for v, form in zip(found, forms.values())))' "$checked_pack"
+}
+
+# The versions that run here now, or nothing on a new server.
+running_versions() {
+    versions=$(installed_server)
+    if [ -n "$versions" ]; then
+        echo "$versions"
+    elif [ -e server.jar ]; then
+        # The operator installed this server by hand.
+        echo "$(jar_minecraft server.jar) unknown"
+    elif [ -e fabric-server-launch.jar ]; then
+        echo "unknown unknown"
+    elif [ -e packwiz.json ] && [ ! -e "$new_server" ]; then
+        echo "unknown unknown"
+    fi
+}
+
+# Changes nothing, and stops unless the pack can be installed on the server that runs here.
+check_versions() {
+    running=$(running_versions)
+    case "$1 ${running% *}" in
+    *unknown*) problem="a version could not be read, so nothing was changed" ;;
+    *)
+        [ -n "$running" ] && [ "${running% *}" != "${1% *}" ] || return 0
+        problem="the pack has another Minecraft version, so nothing was changed"
+        ;;
+    esac
+    if [ -n "$running" ]; then
+        say "Installed: $(describe "$running")"
+    else
+        say "Installed: no server"
+    fi
+    say "Released pack: $(describe "$1")"
+    stop "$problem"
+}
+
+# Installs a server next to the one that runs here now, unless it is already there.
+install_server() {
+    folder=$(server_folder "$1")
+    ! is_complete_server "$folder" || return 0
+    # Keep this the same as in scripts/tools.py.
+    fetch https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar \
+        61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f
+    say "Installing $(describe "$1")"
+    rm -rf "$incomplete_server"
+    mkdir -p "$incomplete_server"
+    java -jar "$tools/fabric-installer-1.1.2.jar" server -dir "$incomplete_server" \
+        -mcversion "${1% *}" -loader "${1#* }" -downloadMinecraft </dev/null ||
+        stop "could not install the server. The reason is in the lines above."
+    [ "$(jar_minecraft "$incomplete_server/server.jar")" = "${1% *}" ] ||
+        stop "the Fabric installer did not install Minecraft ${1% *}"
+    rm -rf "$folder"
+    mv "$incomplete_server" "$folder"
+}
+
+# An interruption can leave an old server half deleted, so it must not keep its name.
+delete_old_servers() {
+    rm -rf "$incomplete_server"
+    for folder in "$servers"/*/; do
+        [ "${folder%/}" != "$(server_folder "$1")" ] || continue
+        { mv "$folder" "$incomplete_server" && rm -rf "$incomplete_server"; } ||
+            say "Could not delete the old server in $folder"
+    done
+}
+
+# Runs a command with the URL of the checked pack.toml added. packwiz-installer reads pack.toml
+# itself, so a release that goes live now could otherwise replace the one that was checked.
+# The other files come from PACK_URL. If they are from a newer release, their hashes are wrong.
+with_checked_pack() {
+    python3 -I -c '
+import http.server, subprocess, sys, threading, urllib.parse
+pack_file, pack_url, *command = sys.argv[1:]
+pack = open(pack_file, "rb").read()
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/pack.toml":
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(pack)))
+            self.end_headers()
+            self.wfile.write(pack)
+        else:
+            self.send_response(302)
+            self.send_header("Location", urllib.parse.urljoin(pack_url, "." + self.path))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{server.server_port}/pack.toml"
+sys.exit(1 if subprocess.run([*command, url]).returncode else 0)' "$checked_pack" "$PACK_URL" "$@"
+}
+
 # The mods that left the pack but are still there. The checksum tells them from a mod that the
 # operator added under the same name.
 leftover_mods() {
@@ -86,6 +249,14 @@ leftover_mods() {
     grep -vxF -e "$current" "$pack_mods_before" | while read -r sum file; do
         ! has_sha256 "$file" "$sum" || printf '%s\n' "$file"
     done
+}
+
+# If packwiz-installer does not finish, it forgets the mods that it added, and a later release would
+# leave them there. So add them to the list of mods to delete if they are not in the pack.
+remember_added_mods() {
+    [ -f "$mods_before_run" ] || return 0
+    list_mods | grep -vxF -f "$mods_before_run" >>"$pack_mods_before" || true
+    rm -f "$mods_before_run"
 }
 
 install_pack() {
@@ -96,34 +267,70 @@ install_pack() {
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
     say "Installing the pack from $PACK_URL"
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$checked_pack" "$PACK_URL" ||
+        stop "could not install the pack, because its pack.toml could not be downloaded"
+    pack=$(pack_versions)
+    check_versions "$pack"
+    [ -n "$(running_versions)" ] || : >"$new_server"
+    install_server "$pack"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
+    # Does something only if the script was killed while packwiz-installer ran.
+    remember_added_mods
     # Add to the list from an earlier failure, which can hold mods that packwiz.json has forgotten.
     pack_mods >>"$pack_mods_before"
     sort -u -o "$pack_mods_before" "$pack_mods_before"
+    list_mods >"$mods_before_run.new"
+    mv -f "$mods_before_run.new" "$mods_before_run"
     # The installer must not read the console commands meant for the server.
-    java -jar "$tools/packwiz-installer-bootstrap.jar" \
+    with_checked_pack java -jar "$tools/packwiz-installer-bootstrap.jar" \
         --bootstrap-no-update --bootstrap-main-jar "$tools/packwiz-installer.jar" \
-        --no-gui --side server "$PACK_URL" </dev/null ||
+        --no-gui --side server </dev/null || {
+        remember_added_mods
         stop "could not install the pack. The reason is in the lines above."
+    }
+    rm -f "$mods_before_run"
     # The installer only warns when it cannot delete a mod that left the pack, and then forgets it.
     leftover_mods | while IFS= read -r file; do
         rm -f "$file" || true
     done
     undeleted=$(leftover_mods)
     [ -z "$undeleted" ] || stop "the pack no longer has these mods, but the script could not delete them:" "$undeleted"
+    # Until mods_before is gone, SKIP_PACK_UPDATE refuses changed mods. Until both files below
+    # name the new versions, it refuses unchanged ones too.
+    mkdir -p mods
+    write_file "$mods_versions" "$pack"
+    write_file "$current_server" "$pack"
+    rm -f "$new_server"
     rm -f "$mods_before" "$pack_mods_before"
+    delete_old_servers "$pack"
 }
+
+if [ -n "${SERVER_JAR:-}" ]; then
+    say "Server not started: the SERVER_JAR setting no longer exists, because the script installs the server itself."
+    say "Remove SERVER_JAR from config.yml and from the container's environment variables."
+    exit 1
+fi
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
     ! half_installed || stop "SKIP_PACK_UPDATE is 1, but the last install did not finish"
     has_installed_pack || stop "SKIP_PACK_UPDATE is 1, but the mods are missing"
+    [ -n "$(installed_server)" ] || stop "SKIP_PACK_UPDATE is 1, but the script has not installed a server"
+    mods_match_server || stop "SKIP_PACK_UPDATE is 1, but the mods were not made for the installed server"
     rm -f "$mods_before"
-    say "SKIP_PACK_UPDATE is 1, so the mods are not updated"
+    say "SKIP_PACK_UPDATE is 1, so the mods and the server are not updated"
 else
     install_pack
 fi
 
+versions=$(installed_server)
+folder=$(server_folder "$versions")
+say "Starting $(describe "$versions")"
+# The two properties make the server use only its own folder, whatever other server files are in the
+# current one: gameJarPath is the Minecraft JAR, and bundlerRepoDir is where it unpacks its libraries.
+# They come last, so that JAVA_OPTIONS cannot change them.
 # exec: the server replaces this script, so it gets the console and any signals directly.
 # shellcheck disable=SC2086 # JAVA_OPTIONS holds several options.
-exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} -jar "${SERVER_JAR:-fabric-server-launch.jar}" nogui
+exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} \
+    "-Dfabric.gameJarPath=$folder/server.jar" "-DbundlerRepoDir=$folder" \
+    -jar "$folder/fabric-server-launch.jar" nogui
