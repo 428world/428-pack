@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -22,7 +23,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 import tools  # noqa: E402
 from tests import fabric_stand_in  # noqa: E402
 
-SETTINGS = ("PACK_URL", "JAVA_OPTIONS", "SERVER_JAR", "SKIP_PACK_UPDATE")
+SETTINGS = ("PACK_URL", "JAVA_OPTIONS", "ALLOW_MINECRAFT", "SERVER_JAR", "SKIP_PACK_UPDATE")
 OLD_SERVER_FILES = ("server.jar", "fabric-server-launch.jar")
 JAVA = """#!/bin/sh
 case " $* " in
@@ -31,10 +32,10 @@ case " $* " in
 esac
 exec "{java}" "$@"
 """
-# Kills the script and everything it started before the command whose number is in kill-at.
+# Kills the script and everything it started before the command with the number KILL_AT.
 KILL = """#!/bin/sh
-echo step >>"{bin}/steps"
-[ "$(wc -l <"{bin}/steps")" -ne "$(cat "{bin}/kill-at")" ] || kill -KILL 0
+echo step >>"$STEPS_FILE"
+[ "$(wc -l <"$STEPS_FILE")" -ne "$KILL_AT" ] || kill -KILL 0
 exec "{command}" "$@"
 """
 CURL = """#!/bin/sh
@@ -44,6 +45,8 @@ esac
 echo "curl: no network in tests" >&2
 exit 6
 """
+# How many starts one test runs at the same time. The check also runs several tests at once.
+PARALLEL_STARTS = 4
 
 
 class RecordingHandler(SimpleHTTPRequestHandler):
@@ -96,7 +99,7 @@ class ServerStartTest(unittest.TestCase):
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.http.requested = []
         self.http.after_pack = None
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        threading.Thread(target=self.http.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
         self.url = f"http://127.0.0.1:{self.http.server_port}"
@@ -133,6 +136,9 @@ class ServerStartTest(unittest.TestCase):
     def start(self, console="stop\n", **settings):
         self.http.requested.clear()
         self.downloads.write_text("")
+        return self.start_in(self.server, console, **settings)
+
+    def start_in(self, server, console="stop\n", **settings):
         environment = {
             # Settings of whoever runs the tests must not reach the script.
             **{name: value for name, value in os.environ.items() if name not in SETTINGS},
@@ -144,7 +150,7 @@ class ServerStartTest(unittest.TestCase):
         }
         return subprocess.run(
             ["sh", str(ROOT / "server" / "start.sh")],
-            cwd=self.server,
+            cwd=server,
             env=environment,
             input=console,
             stdout=subprocess.PIPE,
@@ -155,8 +161,8 @@ class ServerStartTest(unittest.TestCase):
             start_new_session=True,
         )
 
-    def installed(self):
-        return sorted(path.name for path in (self.server / "mods").glob("*.jar"))
+    def installed(self, server=None):
+        return sorted(path.name for path in ((server or self.server) / "mods").glob("*.jar"))
 
     def assert_started(self, result, minecraft="26.4", loader="0.20.1"):
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -409,34 +415,70 @@ class ServerStartTest(unittest.TestCase):
             if path.is_file() and path.parent != self.server / ".packwiz"
         }
 
-    def assert_refused_without_changes(self, *messages):
+    def assert_refused_without_changes(self, *messages, **settings):
         before = self.files()
-        result = self.start()
+        result = self.start(**settings)
         self.assert_not_started(result, "nothing was changed", *messages)
         self.assertEqual(self.files(), before)
         self.assertEqual(self.server_downloads(), [])
         return result
 
-    def test_refuses_another_minecraft_version_on_an_existing_server(self):
+    def assert_upgrade_is_pending(self, result, installed, released):
+        self.assertIn(f"Installed: {installed}\n", result.stdout)
+        self.assertIn(f"Released pack: {released}\n", result.stdout)
+        self.assertIn("Back up the world first", result.stdout)
+        minecraft = released.split(",")[0].removeprefix("Minecraft ")
+        self.assertIn(f'ALLOW_MINECRAFT: "{minecraft}"\n', result.stdout)
+
+    def test_an_upgrade_without_its_exact_approval_starts_the_installed_release(self):
+        self.release(minecraft="26.5", alpha="1")
+        # The approval of an earlier upgrade stays set.
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.5"), "26.5")
+        self.release(minecraft="26.10", loader="0.21.0", alpha="2")
+        before = self.files()
+        for approval in ("26.5", "26.1", ""):
+            result = self.start(ALLOW_MINECRAFT=approval)
+            self.assert_started(result, "26.5")
+            self.assert_upgrade_is_pending(
+                result,
+                "Minecraft 26.5, Fabric loader 0.20.1",
+                "Minecraft 26.10, Fabric loader 0.21.0",
+            )
+            self.assertEqual(self.files(), before)
+            self.assertEqual(self.server_downloads(), [])
+        # The pending state leaves nothing behind that stops the operator from changing mods.
+        (self.server / "mods" / "own.jar").write_text("not from the pack")
+        self.assert_started(self.start(), "26.5")
+
+    def test_an_existing_server_needs_approval_for_a_newer_minecraft_version(self):
+        self.release(minecraft="26.3", alpha="1")
+        self.assert_started(self.start(), "26.3")
+        # As the older start scripts left it.
+        shutil.rmtree(self.server / ".packwiz" / "servers")
+        (self.server / "mods" / "pack-versions.txt").unlink()
         self.install_by_hand("26.3")
-        self.release(alpha="1")
-        result = self.assert_refused_without_changes(
-            "Installed: Minecraft 26.3, Fabric loader unknown",
-            "Released pack: Minecraft 26.4, Fabric loader 0.20.1",
+        self.release(alpha="2")
+        result = self.assert_refused_without_changes("not approved", "has not installed a server")
+        self.assert_upgrade_is_pending(
+            result,
+            "Minecraft 26.3, Fabric loader unknown",
+            "Minecraft 26.4, Fabric loader 0.20.1",
         )
         self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.4"))
 
-    def test_refuses_another_minecraft_version_on_an_installed_server(self):
-        self.release(alpha="1")
-        self.assert_started(self.start())
-        for minecraft in ("26.5", "26.3"):
-            self.release(minecraft=minecraft, loader="0.21.0", alpha="2")
-            self.assert_refused_without_changes(
-                "Installed: Minecraft 26.4, Fabric loader 0.20.1",
-                f"Released pack: Minecraft {minecraft}, Fabric loader 0.21.0",
-                "set SKIP_PACK_UPDATE=1",
-            )
-            self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+    def test_refuses_an_older_minecraft_version_even_if_it_is_approved(self):
+        self.release(minecraft="26.10", alpha="1")
+        self.assert_started(self.start(), "26.10")
+        self.release(minecraft="26.9", loader="0.21.0", alpha="2")
+        self.assert_refused_without_changes(
+            "Installed: Minecraft 26.10, Fabric loader 0.20.1",
+            "Released pack: Minecraft 26.9, Fabric loader 0.21.0",
+            "older",
+            "set SKIP_PACK_UPDATE=1",
+            ALLOW_MINECRAFT="26.9",
+        )
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"), "26.10")
 
     def test_refuses_versions_that_it_cannot_read(self):
         self.release(minecraft="26.x", loader="../0.20.1", alpha="1")
@@ -445,17 +487,22 @@ class ServerStartTest(unittest.TestCase):
         )
         (self.site / "pack.toml").write_text("not TOML")
         self.assert_refused_without_changes("Released pack: Minecraft unknown")
-        self.release(alpha="1")
-        (self.server / "server.jar").write_text("not a JAR")
-        self.assert_refused_without_changes("Installed: Minecraft unknown")
 
-    def test_refuses_an_existing_server_without_a_minecraft_jar(self):
+    def test_an_existing_server_with_an_unknown_minecraft_version_needs_approval(self):
         self.release(alpha="1")
-        (self.server / "packwiz.json").write_text("{}")
-        self.assert_refused_without_changes("Installed: Minecraft unknown")
-        (self.server / "packwiz.json").unlink()
-        (self.server / "fabric-server-launch.jar").write_text("")
-        self.assert_refused_without_changes("Installed: Minecraft unknown")
+        for name, contents in {
+            "packwiz.json": "{}",
+            "fabric-server-launch.jar": "",
+            "server.jar": "not a JAR",
+        }.items():
+            (self.server / name).write_text(contents)
+            result = self.assert_refused_without_changes("unknown", ALLOW_MINECRAFT="26.3")
+            self.assert_upgrade_is_pending(
+                result,
+                "Minecraft unknown, Fabric loader unknown",
+                "Minecraft 26.4, Fabric loader 0.20.1",
+            )
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.4"))
 
     def test_a_loader_change_installs_the_loader_and_the_mods_in_one_start(self):
         self.release(alpha="1")
@@ -467,6 +514,17 @@ class ServerStartTest(unittest.TestCase):
             self.assertEqual(self.server_downloads(), [f"26.4 {loader}"])
             # The old server is deleted.
             self.assertEqual(len(list(self.server.rglob("server.jar"))), 1)
+
+    def test_an_approved_minecraft_upgrade_installs_the_server_and_the_mods_in_one_start(self):
+        self.release(minecraft="26.9", alpha="1")
+        self.assert_started(self.start(), "26.9")
+        self.release(minecraft="26.10", loader="0.21.0", alpha="2")
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.10"), "26.10", "0.21.0")
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
+        self.assertEqual(self.server_downloads(), ["26.10 0.21.0"])
+        self.assertEqual(len(list(self.server.rglob("server.jar"))), 1)
+        # The upgrade is done, so a later start needs no approval.
+        self.assert_started(self.start(), "26.10", "0.21.0")
 
     def test_a_failed_server_download_changes_no_mods_and_is_tried_again(self):
         self.release(alpha="1")
@@ -530,7 +588,10 @@ class ServerStartTest(unittest.TestCase):
         result = self.start()
         self.assert_not_started(result, "could not install the pack", "set SKIP_PACK_UPDATE=1")
         self.assertEqual(self.installed(), ["alpha-1.jar"])
-        self.assert_refused_without_changes("Released pack: Minecraft 26.5")
+        result = self.start()
+        self.assert_started(result)
+        self.assertIn("Released pack: Minecraft 26.5", result.stdout)
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
 
     def test_does_not_skip_the_install_without_a_server_from_the_script(self):
         self.release(alpha="1")
@@ -549,54 +610,94 @@ class ServerStartTest(unittest.TestCase):
         self.assertEqual(self.server_downloads(), [])
         self.assertEqual(self.installed(), [])
 
-    def interrupt_everywhere(self, releases):
+    def test_an_upgrade_that_changed_mods_does_not_start_once_its_approval_is_removed(self):
+        self.release(alpha="1", beta="1")
+        self.assert_started(self.start())
+        self.release(minecraft="26.5", alpha="2", beta="2")
+        (self.site / "beta-2.jar").rename(self.site / "away")
+        self.assert_not_started(self.start(ALLOW_MINECRAFT="26.5"))
+        self.assertIn("alpha-2.jar", self.installed())
+        (self.site / "away").rename(self.site / "beta-2.jar")
+        result = self.start()
+        self.assert_not_started(result, "not approved", "mix")
+        self.assert_upgrade_is_pending(
+            result,
+            "Minecraft 26.4, Fabric loader 0.20.1",
+            "Minecraft 26.5, Fabric loader 0.20.1",
+        )
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.5"), "26.5")
+        self.assertEqual(self.installed(), ["alpha-2.jar", "beta-2.jar"])
+
+    def interrupt_everywhere(self, *releases, **approval):
         """Kill the last release's update before each command that changes files.
 
-        After each kill, SKIP_PACK_UPDATE must start a whole release or nothing, and a normal start
-        must finish the update. Returns how many kills were tried.
+        After each kill, SKIP_PACK_UPDATE and a start without approval must start a whole release or
+        nothing, and a start with the approval must finish the update. A release is its Minecraft
+        version, its loader version and its mods.
         """
-        loader, mods = releases[-1]
-        self.release(loader=loader, **mods)
-        original = self.server.parent / "original"
-        self.server.rename(original)
-        java = self.bin / "real-java"
-        shutil.copy(self.bin / "java", java)
-        for step in range(1, 100):
-            shutil.rmtree(self.server, ignore_errors=True)
-            shutil.copytree(original, self.server)
-            (self.bin / "kill-at").write_text(str(step))
-            (self.bin / "steps").unlink(missing_ok=True)
-            for name in ("java", "mv", "rm", "mkdir"):
-                command = java if name == "java" else shutil.which(name)
-                self.write_command(name, KILL.format(bin=self.bin, command=command))
-            result = self.start()
-            for name in ("mv", "rm", "mkdir"):
-                (self.bin / name).unlink()
-            shutil.copy(java, self.bin / "java")
-            if result.returncode >= 0:
-                self.assert_started(result, loader=loader)
-                return step - 1
-            with self.subTest(killed_before_step=step, output=result.stdout):
-                skipped = self.start(SKIP_PACK_UPDATE="1")
-                if "server started" in skipped.stdout:
+        minecraft, loader, mods = releases[-1]
+        self.release(minecraft, loader, **mods)
+        kill = self.server.parent / "kill"
+        kill.mkdir()
+        for name in ("java", "mv", "rm", "mkdir"):
+            command = self.bin / name if name == "java" else shutil.which(name)
+            self.write_command(kill / name, KILL.format(command=command))
+
+        def copy(step):
+            return Path(shutil.copytree(self.server, self.server.parent / f"server-{step}"))
+
+        def start_and_kill(server, step):
+            return self.start_in(
+                server,
+                PATH=os.pathsep.join((str(kill), str(self.bin), os.environ["PATH"])),
+                STEPS_FILE=str(server / "steps"),
+                KILL_AT=str(step),
+                **approval,
+            )
+
+        def check(step, server):
+            result = start_and_kill(server, step)
+            self.assertLess(result.returncode, 0, result.stdout)
+            for settings in {"SKIP_PACK_UPDATE": "1"}, {}:
+                if not settings and not approval:
+                    continue
+                unapproved = self.start_in(server, **settings)
+                if "server started" in unapproved.stdout:
                     whole = [
-                        f"loader {loader}\n" in skipped.stdout and self.installed() == jars(mods)
-                        for loader, mods in releases
+                        f"Minecraft {minecraft}, loader {loader}\n" in unapproved.stdout
+                        and self.installed(server) == jars(mods)
+                        for minecraft, loader, mods in releases
                     ]
-                    self.assertIn(True, whole, skipped.stdout)
-                self.assert_started(self.start(), loader=loader)
-                self.assertEqual(self.installed(), jars(mods))
-                self.assertEqual(len(list((self.server / ".packwiz").rglob("server.jar"))), 1)
-        self.fail("the script never got to the end")
+                    self.assertIn(True, whole, result.stdout + unapproved.stdout)
+            self.assert_started(self.start_in(server, **approval), minecraft, loader)
+            self.assertEqual(self.installed(server), jars(mods))
+            self.assertEqual(len(list((server / ".packwiz").rglob("server.jar"))), 1)
+
+        uninterrupted = copy(0)
+        self.assert_started(start_and_kill(uninterrupted, 0), minecraft, loader)
+        count = len((uninterrupted / "steps").read_text().splitlines())
+        self.assertGreater(count, 5)
+        servers = {step: copy(step) for step in range(1, count + 1)}
+        with ThreadPoolExecutor(PARALLEL_STARTS) as pool:
+            checks = {step: pool.submit(check, step, server) for step, server in servers.items()}
+            for step, checked in checks.items():
+                with self.subTest(killed_before_step=step):
+                    checked.result()
 
     def test_an_interrupted_loader_change_never_starts_a_mix_and_finishes_later(self):
-        old, new = ("0.20.1", {"alpha": "1", "beta": "1"}), ("0.21.0", {"alpha": "2"})
-        self.release(loader=old[0], **old[1])
+        old = ("26.4", "0.20.1", {"alpha": "1", "beta": "1"})
+        self.release(*old[:2], **old[2])
         self.assert_started(self.start())
-        self.assertGreater(self.interrupt_everywhere([old, new]), 5)
+        self.interrupt_everywhere(old, ("26.4", "0.21.0", {"alpha": "2"}))
+
+    def test_an_interrupted_minecraft_upgrade_never_starts_a_mix_and_finishes_later(self):
+        old = ("26.4", "0.20.1", {"alpha": "1", "beta": "1"})
+        self.release(*old[:2], **old[2])
+        self.assert_started(self.start())
+        self.interrupt_everywhere(old, ("26.5", "0.20.1", {"alpha": "2"}), ALLOW_MINECRAFT="26.5")
 
     def test_an_interrupted_first_install_finishes_later(self):
-        self.assertGreater(self.interrupt_everywhere([("0.20.1", {"alpha": "1"})]), 5)
+        self.interrupt_everywhere(("26.4", "0.20.1", {"alpha": "1"}))
 
 
 def jars(mods):

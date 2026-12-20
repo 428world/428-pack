@@ -6,6 +6,8 @@
 # Settings, as environment variables:
 #   PACK_URL          URL of the server's pack.toml. Required.
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
+#   ALLOW_MINECRAFT   Minecraft version that this server may be upgraded to, such as "26.5". Set it only
+#                     after a backup of the world. Without it, a newer version is not installed.
 #   SKIP_PACK_UPDATE  Set to 1 to start with the mods and server that are already installed.
 #                     Refused if there is no installed pack or server, if they do not belong
 #                     together, or while a failed install has changed only some of the mods.
@@ -166,23 +168,73 @@ running_versions() {
     fi
 }
 
-# Changes nothing, and stops unless the pack can be installed on the server that runs here.
+# How the second Minecraft version compares with the first: older, same, newer or unknown.
+compare_minecraft() {
+    python3 -I -c '
+import re, sys
+if not all(re.fullmatch(r"[0-9]+(\.[0-9]+)+", version) for version in sys.argv[1:]):
+    sys.exit(print("unknown"))
+installed, released = ([int(part) for part in version.split(".")] for version in sys.argv[1:])
+print("same" if released == installed else "newer" if released > installed else "older")' "$1" "$2"
+}
+
+# Replaces this script with the installed server.
+start_server() {
+    versions=$(installed_server)
+    folder=$(server_folder "$versions")
+    say "Starting $(describe "$versions")"
+    # The two properties make the server use only its own folder, whatever other server files are in
+    # the current one: gameJarPath is the Minecraft JAR, and bundlerRepoDir is where it unpacks its
+    # libraries. They come last, so that JAVA_OPTIONS cannot change them.
+    # exec: the server replaces this script, so it gets the console and any signals directly.
+    # shellcheck disable=SC2086 # JAVA_OPTIONS holds several options.
+    exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} \
+        "-Dfabric.gameJarPath=$folder/server.jar" "-DbundlerRepoDir=$folder" \
+        -jar "$folder/fabric-server-launch.jar" nogui
+}
+
+# For a release that must wait: starts the installed one, or stops if it is missing or not complete.
+start_installed_release() {
+    if half_installed || ! has_installed_pack || ! mods_match_server; then
+        stop "$1"
+    fi
+    rm -f "$mods_before"
+    say "Starting the installed release, because $1"
+    start_server
+}
+
+# Returns if the pack can be installed on the server that runs here. Otherwise it changes nothing,
+# and starts the installed release if the pack only waits for approval.
 check_versions() {
     running=$(running_versions)
-    case "$1 ${running% *}" in
-    *unknown*) problem="a version could not be read, so nothing was changed" ;;
+    case $1 in
+    *unknown*) change=unreadable ;;
     *)
-        [ -n "$running" ] && [ "${running% *}" != "${1% *}" ] || return 0
-        problem="the pack has another Minecraft version, so nothing was changed"
+        [ -n "$running" ] || return 0
+        change=$(compare_minecraft "${running% *}" "${1% *}")
         ;;
     esac
+    [ "$change" != same ] || return 0
     if [ -n "$running" ]; then
         say "Installed: $(describe "$running")"
     else
         say "Installed: no server"
     fi
     say "Released pack: $(describe "$1")"
-    stop "$problem"
+    case $change in
+    unreadable) stop "a version could not be read, so nothing was changed" ;;
+    older) stop "the pack has an older Minecraft version, so nothing was changed" ;;
+    esac
+    [ "$change" = newer ] ||
+        say "The installed Minecraft version is unknown. Do not approve a version older than the world's."
+    if [ "${ALLOW_MINECRAFT:-}" = "${1% *}" ]; then
+        say "ALLOW_MINECRAFT approves Minecraft ${1% *}, so the script installs it"
+        return
+    fi
+    say "A Minecraft upgrade converts the world, and only a backup can undo that. Back up the world first."
+    say "Then approve the upgrade with this setting, under environment in config.yml, and start again:"
+    say "  ALLOW_MINECRAFT: \"${1% *}\""
+    start_installed_release "Minecraft ${1% *} is not approved, so nothing was changed"
 }
 
 # Installs a server next to the one that runs here now, unless it is already there.
@@ -323,14 +375,4 @@ else
     install_pack
 fi
 
-versions=$(installed_server)
-folder=$(server_folder "$versions")
-say "Starting $(describe "$versions")"
-# The two properties make the server use only its own folder, whatever other server files are in the
-# current one: gameJarPath is the Minecraft JAR, and bundlerRepoDir is where it unpacks its libraries.
-# They come last, so that JAVA_OPTIONS cannot change them.
-# exec: the server replaces this script, so it gets the console and any signals directly.
-# shellcheck disable=SC2086 # JAVA_OPTIONS holds several options.
-exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} \
-    "-Dfabric.gameJarPath=$folder/server.jar" "-DbundlerRepoDir=$folder" \
-    -jar "$folder/fabric-server-launch.jar" nogui
+start_server

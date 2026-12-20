@@ -319,10 +319,10 @@ The workflow on `main` is what limits releases to admins. Before you give write 
 
 ## Running SMP and CMP
 
-SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, with the Minecraft and Fabric loader versions that the pack names, then starts that server. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods and no server files.
+SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, with the Minecraft and Fabric loader versions that the pack names, then starts that server. A newer Minecraft version [needs approval](#approve-a-minecraft-upgrade) first. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods and no server files.
 
 > [!WARNING]
-> Any start of SMP or CMP can change its mods and its Fabric loader, including a restart after a crash or a reboot. Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`. `mods/pack-versions.txt` records the Minecraft and loader versions that the mods were made for.
+> Any start of SMP or CMP can change its mods and its Fabric loader, including a restart after a crash or a reboot. Only a Minecraft upgrade waits for [approval](#approve-a-minecraft-upgrade). Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`. `mods/pack-versions.txt` records the Minecraft and loader versions that the mods were made for.
 
 The commands below run inside the container, in the server folder: `/mcdr/server`, unless you changed `working_directory` in MCDReforged's `config.yml`.
 
@@ -369,15 +369,39 @@ The script installs each combination of Minecraft and loader version in its own 
 |---|---|
 | The same versions | Starts the server. It downloads no server files |
 | Another loader version, older or newer | Installs it, updates the mods, starts the new server and deletes the old one |
-| Another Minecraft version | Changes nothing and does not start. The console shows both pairs of versions |
+| A newer Minecraft version, [approved](#approve-a-minecraft-upgrade) | Upgrades the server and the mods in one start |
+| A newer Minecraft version, not approved | Changes nothing and starts the installed release. The console shows how to approve |
+| An older Minecraft version | Changes nothing and does not start, even if that version is approved |
 
-In the last case, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) starts the release that is already installed.
+In the last case, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) starts the release that is already installed. Versions are compared by their numbers, so 26.10 is newer than 26.9.
+
+### Approve a Minecraft upgrade
+
+A Minecraft upgrade converts the world, and only a backup can undo that. The script makes no backup, so it waits until you approve the exact version. Approve SMP and CMP separately:
+
+1. Stop SMP or CMP and **back up its world, `mods` and `packwiz.json`**.
+2. Add the new version to `environment` in `config.yml`:
+
+   ```yaml
+     ALLOW_MINECRAFT: "26.5"
+   ```
+
+   **Put the version in quotes.** YAML reads an unquoted 26.10 as 26.1, which does not approve 26.10.
+3. Start it. This one start upgrades the server and the mods.
+
+You can leave the setting in place afterwards. It only approves that version, so a later upgrade needs a new approval.
+
+**Until you approve, the upgrade is pending.** SMP or CMP keeps running the installed release, so the other mod changes of the new release wait too. Every start shows the installed versions, the versions of the released pack and the setting to add. Members and vanilla clients may need to select the older Minecraft version to join.
+
+**If an approved upgrade is interrupted**, keep the setting and start again, so that the upgrade can finish. If it has already changed mods and you remove the setting, the script does not start.
+
+**If the installed Minecraft version is unknown**, for example because `server.jar` is missing, the script also needs approval, and does not start without it. Never approve a version that is older than the one the world was last played on, because the script cannot check that here.
 
 ### Move an existing server to the new start script
 
 Older start scripts ran a Fabric server that you installed by hand. To move SMP or CMP over, do this once on each:
 
-1. Make sure that its Minecraft version is the one in the latest release. **Do this before a release that changes Minecraft**: the new script only moves a server over if the `server.jar` in the server folder has the same Minecraft version as the pack. The loader version can differ.
+1. Make sure that its Minecraft version is the one in the latest release. **Do this before a release that changes Minecraft**: if the `server.jar` in the server folder has an older Minecraft version than the pack, the new script does not start until you [approve the upgrade](#approve-a-minecraft-upgrade), because it has no server of its own to run yet. The loader version can differ.
 2. Stop it and back up its world, `mods` and `packwiz.json`.
 3. Download the new `start.sh`, as in [Switch SMP or CMP to its pack](#switch-smp-or-cmp-to-its-pack).
 4. Remove `SERVER_JAR` from `config.yml` and from the container's environment variables, if it is there.

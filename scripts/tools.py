@@ -56,15 +56,18 @@ def download(tool: Tool) -> Path:
     path = CACHE_DIR / tool.sha256[:12] / tool.url.rsplit("/", 1)[1]
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
+        # Tests that run at the same time share the cache, so a download gets its name once complete.
+        partial = path.with_name(f"{path.name}.{os.getpid()}")
         # curl, because some Python builds have no HTTPS support.
         result = subprocess.run(
-            ["curl", "-fsSL", "--retry", "3", "-o", str(path), tool.url],
+            ["curl", "-fsSL", "--retry", "3", "-o", str(partial), tool.url],
             capture_output=True,
             text=True,
         )
         if result.returncode != 0:
-            path.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
             raise PackError(f"Cannot download {tool.url}: {result.stderr.strip()}")
+        partial.replace(path)
     actual = hashlib.sha256(path.read_bytes()).hexdigest()
     if actual != tool.sha256:
         path.unlink()
