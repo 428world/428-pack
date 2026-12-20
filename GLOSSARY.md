@@ -36,3 +36,7 @@ A mod added to, updated in or removed from a **Pack**. It reaches **Members** an
 **Release**:
 A published version of a **Pack**. Only a Release reaches **Members** or a server; merged changes alone do not.
 _Avoid_: Deploy, build, update
+
+**Minecraft upgrade**:
+The move of **SMP** or **CMP** to the newer Minecraft version of a **Release**. It converts the world, which only a backup can undo, so it needs approval on each server.
+_Avoid_: Update, migration
