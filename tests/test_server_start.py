@@ -376,7 +376,7 @@ class ServerStartTest(unittest.TestCase):
         self.addCleanup(mods.chmod, 0o755)
         # packwiz-installer reports success and forgets the mod, so a later start must remember it.
         for _ in range(2):
-            self.assert_not_started(self.start(), "could not delete them: mods/beta-1.jar")
+            self.assert_not_started(self.start(), "could not move them: mods/beta-1.jar")
         # Nothing was changed, so these are still the mods of the previous release.
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
         mods.chmod(0o755)
@@ -394,7 +394,7 @@ class ServerStartTest(unittest.TestCase):
         mods = self.server / "mods"
         mods.chmod(0o555)
         self.addCleanup(mods.chmod, 0o755)
-        self.assert_not_started(self.start(), "could not delete")
+        self.assert_not_started(self.start(), "could not move them")
         mods.chmod(0o755)
         (mods / "beta-1.jar").write_text("not from the pack")
         self.assert_started(self.start())
@@ -664,15 +664,90 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.release(alpha="2", beta="2")
         (self.site / "beta-2.jar").unlink()
-        java = self.bin / "java"
-        real_java = java.rename(self.bin / "real-java")
-        self.write_command("java", f'#!/bin/sh\n"{real_java}" "$@"\nkill -KILL 0\n')
-        self.assertLess(self.start().returncode, 0)
+        self.kill_pack_install()
         self.assertEqual(self.installed(), ["alpha-2.jar"])
-        real_java.rename(java)
         self.release(alpha="3")
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-3.jar"])
+
+    def kill_pack_install(self, when="after", **settings):
+        """Kill a start just before or after packwiz-installer runs."""
+        java = self.bin / "java"
+        real_java = java.rename(self.bin / "real-java")
+        run = f'"{real_java}" "$@"; ' if when == "after" else ""
+        self.write_command(
+            "java",
+            f'#!/bin/sh\ncase "$*" in *packwiz-installer-bootstrap*) {run}kill -KILL 0 ;; esac\n'
+            f'exec "{real_java}" "$@"\n',
+        )
+        self.assertLess(self.start(**settings).returncode, 0)
+        real_java.rename(java)
+
+    def test_never_deletes_a_mod_that_was_added_after_an_install_was_killed(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        own = self.server / "mods" / "own.jar"
+        removed = self.server / ".packwiz" / "removed-mods"
+        for build in ("2", "3"):
+            self.release(alpha=build)
+            self.kill_pack_install()
+            own.write_text(f"own {build}")
+            result = self.start()
+            self.assert_started(result)
+            # The script cannot tell whose mod it is, so it only moves it.
+            self.assertIn("Moved mods/own.jar to .packwiz/removed-mods/", result.stdout)
+            self.assertEqual(self.installed(), [f"alpha-{build}.jar"])
+        self.assertEqual(
+            sorted(path.read_text() for path in removed.iterdir()), ["own 2", "own 3"]
+        )
+        (removed / "own.jar").rename(own)
+        self.release(alpha="4")
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-4.jar", "own.jar"])
+
+    def test_never_deletes_a_mod_that_was_restored_after_an_install_was_killed(self):
+        for delete_mods_before in (False, True):
+            with self.subTest(delete_mods_before=delete_mods_before):
+                self.release(alpha="1")
+                self.assert_started(self.start())
+                own = self.server / "mods" / "own.jar"
+                own.write_text("old")
+                restore = self.back_up()
+                own.write_text("new")
+                self.release(alpha="2")
+                self.kill_pack_install()
+                restore()
+                if delete_mods_before:
+                    (self.server / ".packwiz" / "mods-before").unlink()
+                self.assert_started(self.start())
+                if not delete_mods_before:
+                    own = self.server / ".packwiz" / "removed-mods" / "own.jar"
+                self.assertEqual(own.read_text(), "old")
+
+    def test_keeps_a_mod_that_was_added_while_a_killed_upgrade_was_not_approved(self):
+        own = self.server / "mods" / "own.jar"
+        for release, skip in enumerate(("", "1"), start=4):
+            with self.subTest(skip=skip):
+                old, new = f"26.{release}", f"26.{release + 1}"
+                self.release(minecraft=old, alpha="1")
+                self.assert_started(self.start(), old)
+                own.unlink(missing_ok=True)
+                self.release(minecraft=new, alpha="2")
+                self.kill_pack_install("before", ALLOW_MINECRAFT=new)
+                self.assert_started(self.start(SKIP_PACK_UPDATE=skip), old)
+                own.write_text("not from the pack")
+                self.assert_started(self.start(ALLOW_MINECRAFT=new), new)
+                self.assertEqual(self.installed(), ["alpha-2.jar", "own.jar"])
+
+    def test_keeps_a_mod_that_was_added_after_a_killed_install_and_a_refused_start(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        self.release(loader="0.21.0", alpha="2")
+        self.kill_pack_install("before")
+        self.assert_not_started(self.start(PACK_URL=""), "set SKIP_PACK_UPDATE=1")
+        (self.server / "mods" / "own.jar").write_text("not from the pack")
+        self.assert_started(self.start(), loader="0.21.0")
+        self.assertEqual(self.installed(), ["alpha-2.jar", "own.jar"])
 
     def test_does_not_install_the_mods_of_a_release_that_goes_live_during_the_start(self):
         self.release(alpha="1")

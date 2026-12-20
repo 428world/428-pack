@@ -18,10 +18,12 @@ tools=.packwiz
 github=https://github.com/packwiz
 # The mods as they were before an install that has not succeeded yet.
 mods_before=$tools/mods-before
-# The pack's mods before an install, until those that left the pack are deleted.
+# The pack's mods before an install, until those that left the pack are gone.
 pack_mods_before=$tools/pack-mods-before
 # The mods just before packwiz-installer ran, until it succeeds or its added mods are remembered.
 mods_before_run=$tools/mods-before-run
+# Mods that the script took out of the mods folder. It never deletes one, because it can be the operator's.
+removed_mods=$tools/removed-mods
 # The pack.toml whose versions were checked.
 checked_pack=$tools/pack.toml
 # Each server that the script installed, in a folder named after its versions.
@@ -47,7 +49,7 @@ stop() {
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
         exit 1
     fi
-    rm -f "$mods_before"
+    forget_failed_install
     if ! has_installed_pack; then
         say "There is no installed pack to start with, so an install must succeed first."
     elif [ -z "$(recorded_versions)" ]; then
@@ -72,6 +74,12 @@ list_mods() {
 
 half_installed() {
     [ -f "$mods_before" ] && [ "$(list_mods)" != "$(cat "$mods_before")" ]
+}
+
+# For mods that are as they were before the install. Without this, the next install would take a mod
+# that the operator adds from now on for one that the failed install added.
+forget_failed_install() {
+    rm -f "$mods_before_run" "$mods_before"
 }
 
 # The checksums of the mods that packwiz-installer put there, leaving out any that are gone.
@@ -216,7 +224,7 @@ start_server() {
 # Starts the installed mods with the versions they were made for. Installs that server if it is not
 # there. The next install deletes the other servers.
 start_installed_mods() {
-    rm -f "$mods_before"
+    forget_failed_install
     recorded=$(recorded_versions)
     install_server "$recorded"
     # Without stop, because its advice to set SKIP_PACK_UPDATE would not help.
@@ -363,11 +371,23 @@ leftover_mods() {
 }
 
 # If packwiz-installer does not finish, it forgets the mods that it added, and a later release would
-# leave them there. So add them to the list of mods to delete if they are not in the pack.
+# leave them there. So add them to the list of mods to remove if they are not in the pack. If the
+# script was killed, the list can also get mods that the operator added or restored since then.
 remember_added_mods() {
     [ -f "$mods_before_run" ] || return 0
     list_mods | grep -vxF -f "$mods_before_run" >>"$pack_mods_before" || true
     rm -f "$mods_before_run"
+}
+
+# Takes the mods that left the pack out of the mods folder, without replacing one from an earlier time.
+remove_leftover_mods() {
+    leftover_mods | while IFS= read -r file; do
+        target=$removed_mods/${file##*/}
+        [ ! -e "$target" ] || target=$removed_mods/$(sha256sum <"$file" | cut -c 1-12)-${file##*/}
+        mkdir -p "$removed_mods"
+        ! mv -f "$file" "$target" ||
+            say "Moved $file to $target, because it is not in the pack. If it is your own mod, move it back."
+    done
 }
 
 install_pack() {
@@ -389,7 +409,10 @@ install_pack() {
     [ "$pack" = "$(installed_server)" ] || java_fits "$pack" ||
         start_installed_release "Java is too old for Minecraft ${pack% *}, so no mods were changed"
     # A record that is already there is from an earlier failure, when the mods were last complete.
-    [ -f "$mods_before" ] || list_mods >"$mods_before"
+    [ -f "$mods_before" ] || {
+        forget_failed_install
+        list_mods >"$mods_before"
+    }
     # Does something only if the script was killed while packwiz-installer ran.
     remember_added_mods
     # Add to the list from an earlier failure, which can hold mods that packwiz.json has forgotten.
@@ -406,11 +429,9 @@ install_pack() {
     }
     rm -f "$mods_before_run"
     # The installer only warns when it cannot delete a mod that left the pack, and then forgets it.
-    leftover_mods | while IFS= read -r file; do
-        rm -f "$file" || true
-    done
-    undeleted=$(leftover_mods)
-    [ -z "$undeleted" ] || stop "the pack no longer has these mods, but the script could not delete them:" "$undeleted"
+    remove_leftover_mods
+    remaining=$(leftover_mods)
+    [ -z "$remaining" ] || stop "the pack no longer has these mods, but the script could not move them:" "$remaining"
     # Until mods_before is gone, SKIP_PACK_UPDATE refuses changed mods. Until both files below
     # name the new versions, it refuses unchanged ones too.
     mkdir -p mods
