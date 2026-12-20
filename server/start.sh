@@ -8,9 +8,10 @@
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
 #   ALLOW_MINECRAFT   Minecraft version that this server may be upgraded to, such as "26.5". Set it only
 #                     after a backup of the world. Without it, a newer version is not installed.
-#   SKIP_PACK_UPDATE  Set to 1 to start with the mods and server that are already installed.
-#                     Refused if there is no installed pack or server, if they do not belong
-#                     together, or while a failed install has changed only some of the mods.
+#   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed, and the versions
+#                     they were made for. Refused if there is no installed pack or no record of its
+#                     versions, if the installed server has another Minecraft version, or while a
+#                     failed install has changed only some of the mods.
 set -eu
 
 tools=.packwiz
@@ -49,11 +50,16 @@ stop() {
     rm -f "$mods_before"
     if ! has_installed_pack; then
         say "There is no installed pack to start with, so an install must succeed first."
-    elif [ -z "$(installed_server)" ]; then
-        say "The script has not installed a server yet, so an install must succeed first."
-    elif ! mods_match_server; then
-        say "The installed mods were not made for the installed server, so an install must succeed first."
-    else
+    elif [ -z "$(recorded_versions)" ]; then
+        say "$mods_versions does not say which versions the installed mods were made for."
+        say "Let an install finish, or restore mods and packwiz.json from a backup that has this file."
+    elif ! mods_fit_server; then
+        say "The installed mods were made for $(describe "$(recorded_versions)")."
+        say "The installed server is $(describe "$(installed_server)")."
+        say "To go back to the version of the mods, remove ALLOW_MINECRAFT, delete $servers, restore the"
+        say "world from the same backup as the mods, and start with SKIP_PACK_UPDATE=1. See the README."
+        say "To stay on the version of the server, start without SKIP_PACK_UPDATE. That converts an older world."
+    elif [ "${SKIP_PACK_UPDATE:-}" != 1 ]; then
         say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
     fi
     exit 1
@@ -121,8 +127,18 @@ installed_server() {
     ! is_complete_server "$(server_folder "$versions")" || echo "$versions"
 }
 
-mods_match_server() {
-    [ -f "$mods_versions" ] && [ "$(cat "$mods_versions")" = "$(installed_server)" ]
+# The versions that the installed mods were made for, or nothing if the record is missing or unreadable.
+recorded_versions() {
+    [ -f "$mods_versions" ] || return 0
+    grep -xE '[0-9]+(\.[0-9]+)+ [0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.+-]+)?' "$mods_versions" || true
+}
+
+# Whether the installed mods can start without converting the world. Their loader version can differ
+# from the installed one, and the server can be missing, because start_installed_mods installs both.
+mods_fit_server() {
+    recorded=$(recorded_versions)
+    versions=$(installed_server)
+    [ -n "$recorded" ] && { [ -z "$versions" ] || [ "${versions% *}" = "${recorded% *}" ]; }
 }
 
 # Replaces a file in one step, so that an interruption cannot leave half of it.
@@ -153,11 +169,15 @@ found = [str(versions.get(name)) for name in forms]
 print(*(v if re.fullmatch(form, v) else "unknown" for v, form in zip(found, forms.values())))' "$checked_pack"
 }
 
-# The versions that run here now, or nothing on a new server.
+# The versions that run here now, or nothing on a new server. If the installed server is missing, the
+# record of the mods comes before a server.jar, which can be older than the world.
 running_versions() {
     versions=$(installed_server)
     if [ -n "$versions" ]; then
         echo "$versions"
+    elif [ -e "$mods_versions" ]; then
+        versions=$(recorded_versions)
+        echo "${versions:-unknown unknown}"
     elif [ -e server.jar ]; then
         # The operator installed this server by hand.
         echo "$(jar_minecraft server.jar) unknown"
@@ -193,14 +213,23 @@ start_server() {
         -jar "$folder/fabric-server-launch.jar" nogui
 }
 
+# Starts the installed mods with the versions they were made for. Installs that server if it is not
+# there. The next install deletes the other servers.
+start_installed_mods() {
+    rm -f "$mods_before"
+    recorded=$(recorded_versions)
+    install_server "$recorded"
+    write_file "$current_server" "$recorded"
+    start_server
+}
+
 # For a release that must wait: starts the installed one, or stops if it is missing or not complete.
 start_installed_release() {
-    if half_installed || ! has_installed_pack || ! mods_match_server; then
+    if half_installed || ! has_installed_pack || ! mods_fit_server; then
         stop "$1"
     fi
-    rm -f "$mods_before"
     say "Starting the installed release, because $1"
-    start_server
+    start_installed_mods
 }
 
 # Returns if the pack can be installed on the server that runs here. Otherwise it changes nothing,
@@ -367,12 +396,11 @@ fi
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
     ! half_installed || stop "SKIP_PACK_UPDATE is 1, but the last install did not finish"
     has_installed_pack || stop "SKIP_PACK_UPDATE is 1, but the mods are missing"
-    [ -n "$(installed_server)" ] || stop "SKIP_PACK_UPDATE is 1, but the script has not installed a server"
-    mods_match_server || stop "SKIP_PACK_UPDATE is 1, but the mods were not made for the installed server"
-    rm -f "$mods_before"
-    say "SKIP_PACK_UPDATE is 1, so the mods and the server are not updated"
-else
-    install_pack
+    [ -n "$(recorded_versions)" ] || stop "SKIP_PACK_UPDATE is 1, but the versions of the mods are unknown"
+    mods_fit_server || stop "SKIP_PACK_UPDATE is 1, but the mods need another Minecraft version"
+    say "SKIP_PACK_UPDATE is 1, so the pack is not updated"
+    start_installed_mods
 fi
 
+install_pack
 start_server

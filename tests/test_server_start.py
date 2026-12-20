@@ -256,6 +256,49 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
 
+    def back_up(self):
+        """Back up the mods as the README says, and return what restores them."""
+        backup = Path(tempfile.mkdtemp(dir=self.server.parent))
+        shutil.copytree(self.server / "mods", backup / "mods")
+        shutil.copy(self.server / "packwiz.json", backup)
+
+        def restore():
+            shutil.rmtree(self.server / "mods")
+            shutil.copytree(backup / "mods", self.server / "mods")
+            shutil.copy(backup / "packwiz.json", self.server)
+
+        return restore
+
+    def delete_servers(self):
+        shutil.rmtree(self.server / ".packwiz" / "servers")
+
+    def test_goes_back_after_a_minecraft_upgrade_as_the_readme_says(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        restore = self.back_up()
+        self.release(minecraft="26.5", loader="0.21.0", alpha="2")
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.5"), "26.5", "0.21.0")
+        restore()
+        # The installed server is still there, and it would convert the restored world.
+        result = self.start(SKIP_PACK_UPDATE="1")
+        self.assert_not_started(
+            result,
+            "made for Minecraft 26.4, Fabric loader 0.20.1",
+            "installed server is Minecraft 26.5, Fabric loader 0.21.0",
+            "delete .packwiz/servers",
+        )
+        self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        self.delete_servers()
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.server_downloads(), ["26.4 0.20.1"])
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.server_downloads(), [])
+        # Without the setting, the upgrade is pending again.
+        result = self.start()
+        self.assert_started(result)
+        self.assertIn("not approved", result.stdout)
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
     def test_detects_mixed_mods_when_the_mods_folder_is_a_symlink(self):
         (self.server / "storage").mkdir()
         (self.server / "mods").symlink_to("storage")
@@ -458,7 +501,7 @@ class ServerStartTest(unittest.TestCase):
         (self.server / "mods" / "pack-versions.txt").unlink()
         self.install_by_hand("26.3")
         self.release(alpha="2")
-        result = self.assert_refused_without_changes("not approved", "has not installed a server")
+        result = self.assert_refused_without_changes("not approved", "pack-versions.txt")
         self.assert_upgrade_is_pending(
             result,
             "Minecraft 26.3, Fabric loader unknown",
@@ -593,14 +636,54 @@ class ServerStartTest(unittest.TestCase):
         self.assertIn("Released pack: Minecraft 26.5", result.stdout)
         self.assertEqual(self.installed(), ["alpha-1.jar"])
 
-    def test_does_not_skip_the_install_without_a_server_from_the_script(self):
+    def test_does_not_skip_the_install_without_a_record_of_the_versions(self):
         self.release(alpha="1")
         self.assert_started(self.start())
-        shutil.rmtree(self.server / ".packwiz" / "servers")
-        self.install_by_hand("26.4")
+        record = self.server / "mods" / "pack-versions.txt"
+        record.write_text("26.4\n")
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "pack-versions.txt")
+        record.unlink()
         result = self.start(SKIP_PACK_UPDATE="1")
-        self.assert_not_started(result, "has not installed a server")
+        self.assert_not_started(result, "pack-versions.txt")
         self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        # A server that somebody installed by hand does not replace the record.
+        self.delete_servers()
+        self.install_by_hand("26.4")
+        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "pack-versions.txt")
+
+    def test_skipping_the_install_starts_restored_mods_with_the_loader_they_were_made_for(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        restore = self.back_up()
+        self.release(loader="0.21.0", alpha="2")
+        self.assert_started(self.start(), loader="0.21.0")
+        restore()
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.server_downloads(), ["26.4 0.20.1"])
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def test_a_missing_server_does_not_hide_the_minecraft_version_of_the_mods(self):
+        self.release(minecraft="26.5", alpha="1")
+        self.assert_started(self.start(), "26.5")
+        # A server from before the script installed servers, older than the world is now.
+        self.install_by_hand("26.3")
+        self.delete_servers()
+        self.release(minecraft="26.4", alpha="2")
+        self.assert_refused_without_changes(
+            "Installed: Minecraft 26.5, Fabric loader 0.20.1", "older", ALLOW_MINECRAFT="26.4"
+        )
+        self.release(minecraft="26.6", alpha="2")
+        result = self.start()
+        self.assert_started(result, "26.5")
+        self.assert_upgrade_is_pending(
+            result,
+            "Minecraft 26.5, Fabric loader 0.20.1",
+            "Minecraft 26.6, Fabric loader 0.20.1",
+        )
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+        self.delete_servers()
+        (self.server / "mods" / "pack-versions.txt").write_text("not versions\n")
+        self.assert_refused_without_changes("Installed: Minecraft unknown", ALLOW_MINECRAFT="26.5")
 
     def test_does_not_run_a_fabric_installer_that_is_not_the_pinned_build(self):
         self.release(alpha="1")

@@ -389,13 +389,37 @@ A Minecraft upgrade converts the world, and only a backup can undo that. The scr
    **Put the version in quotes.** YAML reads an unquoted 26.10 as 26.1, which does not approve 26.10.
 3. Start it. This one start upgrades the server and the mods.
 
-You can leave the setting in place afterwards. It only approves that version, so a later upgrade needs a new approval.
+You can leave the setting in place afterwards. It only approves that version, so a later upgrade needs a new approval. Remove it if you [go back](#go-back-after-a-minecraft-upgrade).
 
 **Until you approve, the upgrade is pending.** SMP or CMP keeps running the installed release, so the other mod changes of the new release wait too. Every start shows the installed versions, the versions of the released pack and the setting to add. Members and vanilla clients may need to select the older Minecraft version to join.
 
 **If an approved upgrade is interrupted**, keep the setting and start again, so that the upgrade can finish. If it has already changed mods and you remove the setting, the script does not start.
 
-**If the installed Minecraft version is unknown**, for example because `server.jar` is missing, the script also needs approval, and does not start without it. Never approve a version that is older than the one the world was last played on, because the script cannot check that here.
+**If the installed server is missing** from `.packwiz/servers`, the script uses the versions in `mods/pack-versions.txt` instead, so a newer Minecraft version still needs approval.
+
+**If the installed Minecraft version is unknown**, for example because that file and `server.jar` are missing too, the script also needs approval, and does not start without it. Never approve a version that is older than the one the world was last played on, because the script cannot check that here.
+
+### Go back after a Minecraft upgrade
+
+You need a backup of the world, `mods` and `packwiz.json` from before the upgrade, all made at the same time.
+
+> [!WARNING]
+> **Do not restore only the world.** The script does not read the version of the world. If you restore an older world on an upgraded server, the next start converts it again.
+
+Do these steps in this order:
+
+1. Stop SMP or CMP. Make sure that nothing starts it again before the last step.
+2. Remove `ALLOW_MINECRAFT` from `config.yml` and from the container's environment variables. Otherwise a later start upgrades the world again.
+3. In the server folder, delete the installed server:
+
+   ```sh
+   rm -r .packwiz/servers
+   ```
+
+4. Restore the world, `mods` and `packwiz.json` from the backup, replacing the current ones. Check that `mods/pack-versions.txt` names the old Minecraft version. Without that file, the script does not know which version to install.
+5. Set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) to `"1"` in `config.yml`, then start SMP or CMP. The script installs the Minecraft and loader versions that the restored mods were made for, and starts them.
+
+If you remove `SKIP_PACK_UPDATE` later, the upgrade is pending again, and the restored release keeps running until you approve.
 
 ### Move an existing server to the new start script
 
@@ -405,7 +429,7 @@ Older start scripts ran a Fabric server that you installed by hand. To move SMP 
 2. Stop it and back up its world, `mods` and `packwiz.json`.
 3. Download the new `start.sh`, as in [Switch SMP or CMP to its pack](#switch-smp-or-cmp-to-its-pack).
 4. Remove `SERVER_JAR` from `config.yml` and from the container's environment variables, if it is there.
-5. Start it. `SKIP_PACK_UPDATE` does not work until this start succeeds, because the script has no server of its own yet.
+5. Start it. `SKIP_PACK_UPDATE` does not work until this start succeeds, because there is no record of the versions that the mods were made for yet.
 
 The script leaves the old server files in place and no longer uses them. Once the server has started with the new script, you can delete them from the server folder: `server.jar`, `fabric-server-launch.jar`, `fabric-server-launcher.properties`, and the `libraries` and `versions` folders. Do not delete them earlier, because the script reads the Minecraft version from `server.jar`.
 
@@ -422,7 +446,7 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 If the pack or its server cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
-To start with the mods and the server that are already installed, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
+To start with the mods that are already installed, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
 
 ```yaml
   SKIP_PACK_UPDATE: "1"
@@ -430,7 +454,13 @@ To start with the mods and the server that are already installed, for example du
 
 Remove the setting after the outage, or SMP or CMP never installs a release again.
 
-The script refuses this setting if there is no installed pack to start with, if it has not installed a server yet, or if `mods/pack-versions.txt` does not name the installed server. If the first install fails, fix the cause and start again.
+With this setting, the script starts the Minecraft and loader versions in `mods/pack-versions.txt`, which the mods were made for. If that server is missing, or the installed one has another loader version, the script installs it first, which needs a download.
+
+The script refuses this setting in these cases:
+
+- There is no installed pack to start with. If the first install fails, fix the cause and start again.
+- `mods/pack-versions.txt` is missing or unreadable. Let an install finish, or restore `mods` and `packwiz.json` from a backup that has the file.
+- The mods were made for another Minecraft version than that of the installed server, for example because you restored only `mods` and `packwiz.json`. The console shows both versions. To use the version of the mods, [go back](#go-back-after-a-minecraft-upgrade). To stay on the version of the server, remove `SKIP_PACK_UPDATE` and start again, but not with an older world, because that converts it.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 
