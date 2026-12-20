@@ -652,6 +652,54 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start(), "26.5")
         self.assertEqual(self.installed(), ["alpha-2.jar"])
 
+    def test_a_backup_restored_after_a_failed_first_start_still_needs_approval(self):
+        """The backup is from an older start script, so it does not say which versions it needs."""
+        new_server = self.server
+
+        def fail_to_install_the_server():
+            self.offline.touch()
+            self.assert_not_started(self.start())
+            self.offline.unlink()
+
+        def fail_to_download_a_mod():
+            (self.site / "beta-1.jar").rename(self.site / "away")
+            self.assert_not_started(self.start())
+            self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+        failures = (
+            fail_to_install_the_server,
+            fail_to_download_a_mod,
+            functools.partial(self.kill_pack_install, "before"),
+            self.kill_pack_install,
+        )
+        for case, fail in enumerate(failures):
+            with self.subTest(fail=fail):
+                self.server = new_server.parent / f"server-{case}"
+                shutil.copytree(new_server, self.server)
+                self.release(alpha="1", beta="1")
+                self.assert_started(self.start())
+                restore = self.back_up()
+                shutil.rmtree(self.server)
+                shutil.copytree(new_server, self.server)
+
+                fail()
+                (self.server / "mods").mkdir(exist_ok=True)
+                restore()
+                (self.server / "mods" / "pack-versions.txt").unlink()
+                self.release(minecraft="26.5", alpha="2")
+                self.assert_refused_without_changes(
+                    "Installed: Minecraft unknown", "Minecraft 26.5 is not approved"
+                )
+                self.assert_started(self.start(ALLOW_MINECRAFT="26.5"), "26.5")
+                self.assertEqual(self.installed(), ["alpha-2.jar"])
+
+    def test_a_killed_first_install_finishes_with_a_newer_release_without_approval(self):
+        self.release(alpha="1", beta="1")
+        self.kill_pack_install()
+        self.release(minecraft="26.5", alpha="2")
+        self.assert_started(self.start(), "26.5")
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
+
     def test_a_later_release_replaces_the_mods_of_an_install_that_did_not_finish(self):
         self.half_install()
         (self.server / "mods" / "own.jar").write_text("not from the pack")

@@ -35,8 +35,11 @@ current_server=$servers/current
 # The versions that the installed mods were made for. It is in the mods folder, so that a backup
 # of the mods contains it.
 mods_versions=mods/pack-versions.txt
-# Exists until the first install on a new server succeeds.
-new_server=$tools/new-server
+# Where packwiz-installer records the mods that it installed.
+installed_mods=packwiz.json
+# The same, until the first install succeeds. So a packwiz.json without a record of the versions is
+# never from an interrupted first install. It is from a backup, and its world can be older than the pack.
+first_installed_mods=$tools/first-packwiz.json
 
 say() {
     echo "[start.sh] $*"
@@ -82,15 +85,20 @@ forget_failed_install() {
     rm -f "$mods_before_run" "$mods_before"
 }
 
+installed_mods_file() {
+    if [ -e "$installed_mods" ]; then echo "$installed_mods"; else echo "$first_installed_mods"; fi
+}
+
 # The checksums of the mods that packwiz-installer put there, leaving out any that are gone.
-# It writes packwiz.json only when an install succeeds.
+# It writes its file only when an install succeeds.
 pack_mods() {
-    [ -f packwiz.json ] || return 0
+    file=$(installed_mods_file)
+    [ -f "$file" ] || return 0
     python3 -I -c '
-import json
-for file in json.load(open("packwiz.json", encoding="utf-8")).get("cachedFiles", {}).values():
+import json, sys
+for file in json.load(open(sys.argv[1], encoding="utf-8")).get("cachedFiles", {}).values():
     if (file.get("cachedLocation") or "").endswith(".jar"):
-        print(file["cachedLocation"])' |
+        print(file["cachedLocation"])' "$file" |
         while IFS= read -r file; do
             [ ! -f "$file" ] || sha256sum "$file"
         done
@@ -191,7 +199,7 @@ running_versions() {
         echo "$(jar_minecraft server.jar) unknown"
     elif [ -e fabric-server-launch.jar ]; then
         echo "unknown unknown"
-    elif [ -e packwiz.json ] && [ ! -e "$new_server" ]; then
+    elif [ -e "$installed_mods" ]; then
         echo "unknown unknown"
     fi
 }
@@ -402,7 +410,6 @@ install_pack() {
         stop "could not install the pack, because its pack.toml could not be downloaded"
     pack=$(pack_versions)
     check_versions "$pack"
-    [ -n "$(running_versions)" ] || : >"$new_server"
     install_server "$pack"
     # If Java is too old, the new server stays in its folder, so that later starts do not download it.
     # A server that has already been switched to is not checked: there is no other release to start.
@@ -423,7 +430,7 @@ install_pack() {
     # The installer must not read the console commands meant for the server.
     with_checked_pack java -jar "$tools/packwiz-installer-bootstrap.jar" \
         --bootstrap-no-update --bootstrap-main-jar "$tools/packwiz-installer.jar" \
-        --no-gui --side server </dev/null || {
+        --no-gui --side server --meta-file "$(installed_mods_file)" </dev/null || {
         remember_added_mods
         stop "could not install the pack. The reason is in the lines above."
     }
@@ -437,7 +444,9 @@ install_pack() {
     mkdir -p mods
     write_file "$mods_versions" "$pack"
     write_file "$current_server" "$pack"
-    rm -f "$new_server"
+    [ -e "$installed_mods" ] || mv -f "$first_installed_mods" "$installed_mods" ||
+        stop "could not write $installed_mods"
+    rm -f "$first_installed_mods"
     rm -f "$mods_before" "$pack_mods_before"
     delete_old_servers "$pack"
 }
