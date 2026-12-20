@@ -430,7 +430,7 @@ A new Minecraft version can need a newer Java, which comes with the Docker image
 2. Change the container to a `mcdreforged/mcdreforged-temurin` image with the Java version that is needed, or a newer one. The number after `jdk` in the image's tag is its Java version.
 3. Keep `ALLOW_MINECRAFT` and start again. The script does not download the new server again.
 
-A new server has no installed release, so it does not start until you change the image. The same is true for a server that you are [moving to the new start script](#move-an-existing-server-to-the-new-start-script).
+If Java is too old for the installed release too, nothing starts until you change the image. A new server has no installed release, so it does not start either. The same is true for a server that you are [moving to the new start script](#move-an-existing-server-to-the-new-start-script).
 
 ### Move an existing server to the new start script
 

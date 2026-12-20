@@ -219,6 +219,11 @@ start_installed_mods() {
     rm -f "$mods_before"
     recorded=$(recorded_versions)
     install_server "$recorded"
+    # Without stop, because its advice to set SKIP_PACK_UPDATE would not help.
+    java_fits "$recorded" || {
+        say "Server not started: Java is too old for the installed release."
+        exit 1
+    }
     write_file "$current_server" "$recorded"
     start_server
 }
@@ -298,19 +303,16 @@ installed_java() {
         sed -n 's/^ *java\.specification\.version = \(1\.\)\{0,1\}\([0-9][0-9]*\).*/\2/p'
 }
 
-# Returns if Java is new enough for a server that was just installed. Otherwise it changes no mods,
-# and starts the installed release. The new server stays, so that later starts do not download it.
-check_java() {
-    # This server has already been switched to, so there is no other release to start.
-    [ "$1" != "$(installed_server)" ] || return 0
+# Whether Java is new enough for a server in its folder. If not, it says what to do.
+java_fits() {
     needed=$(needed_java "$(server_folder "$1")/server.jar")
     installed=$(installed_java)
     if [ -n "$needed" ] && [ -n "$installed" ] && [ "$installed" -ge "$needed" ]; then
-        return
+        return 0
     fi
     say "Minecraft ${1% *} needs Java ${needed:-unknown} or newer, but Java ${installed:-unknown} is installed."
-    say "Change the Docker image to one with Java ${needed:-unknown} or newer, then start again to finish the install."
-    start_installed_release "Java is too old for Minecraft ${1% *}, so no mods were changed"
+    say "Change the Docker image to one with Java ${needed:-unknown} or newer, then start again."
+    return 1
 }
 
 # An interruption can leave an old server half deleted, so it must not keep its name.
@@ -382,7 +384,10 @@ install_pack() {
     check_versions "$pack"
     [ -n "$(running_versions)" ] || : >"$new_server"
     install_server "$pack"
-    check_java "$pack"
+    # If Java is too old, the new server stays in its folder, so that later starts do not download it.
+    # A server that has already been switched to is not checked: there is no other release to start.
+    [ "$pack" = "$(installed_server)" ] || java_fits "$pack" ||
+        start_installed_release "Java is too old for Minecraft ${pack% *}, so no mods were changed"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
     # Does something only if the script was killed while packwiz-installer ran.

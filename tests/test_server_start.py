@@ -602,6 +602,24 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertEqual(self.server_downloads(), [])
 
+    def test_does_not_start_a_missing_server_again_while_java_is_too_old_for_it(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        shutil.rmtree(self.server / ".packwiz" / "servers")
+        self.release(alpha="2")
+        for skip in ("", "1"):
+            result = self.start(INSTALLED_JAVA="21", SKIP_PACK_UPDATE=skip)
+            self.assert_not_started(
+                result,
+                "needs Java 25 or newer, but Java 21 is installed",
+                "Server not started: Java is too old for the installed release",
+            )
+            self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+            self.assertEqual(self.installed(), ["alpha-1.jar"])
+        self.assert_started(self.start())
+        self.assertEqual(self.server_downloads(), [])
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
+
     def test_a_failed_server_download_changes_no_mods_and_is_tried_again(self):
         self.release(alpha="1")
         self.assert_started(self.start())
