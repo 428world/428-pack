@@ -182,6 +182,7 @@ Neither contains mods or links to them. Both contain packwiz-installer, and the 
 - A file has the wrong Minecraft or loader version.
 - The Prism instance has the wrong pack URL.
 - The `.mrpack` links to or contains a mod.
+- A file does not have the logo.
 - The hook in [Modrinth app](#modrinth-app) is missing, or differs from `MODRINTH_HOOK` in `scripts/checks/export.py`. To change the hook, change both.
 
 The check deletes both files. To keep them, for example to try them in a launcher:
@@ -194,6 +195,12 @@ python3 scripts/export_client.py site export
 `site` must be empty or missing. Git ignores `site` and `export`.
 
 The Prism instance and the hook both use the released pack's URL, so before the first release they have nothing to install. The `.mrpack` itself does not contain the URL.
+
+### Change the logo
+
+Both launchers show `assets/logo.png` as the instance's icon. It is a 512x512 export of `assets/logo.svg`, because the Modrinth app does not accept an SVG. To change the logo, replace both files.
+
+Members who already have an instance keep its icon until they import the file again.
 
 ### Update packwiz-installer
 

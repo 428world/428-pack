@@ -29,6 +29,7 @@ MODRINTH_HOOK = (
     f'"$INST_JAVA" -jar packwiz-installer-bootstrap.jar --bootstrap-no-update {CLIENT_URL}'
 )
 MODRINTH_FILES = {
+    "icon.png",
     "modrinth.index.json",
     "overrides/packwiz-installer-bootstrap.jar",
     "overrides/packwiz-installer.jar",
@@ -94,6 +95,7 @@ def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
     game = instance / "minecraft"
     components = (instance / "mmc-pack.json").read_bytes()
     problems = check_versions(json.loads(components), Pack(CLIENT, site.folder / CLIENT))
+    problems += prism_icon_problems(instance)
 
     command = shlex.split(pre_launch_command(instance / "instance.cfg"))
     if command.count(CLIENT_URL) != 1:
@@ -105,6 +107,14 @@ def check_prism(site: Site, exported: Path, instance: Path) -> list[str]:
     if (instance / "mmc-pack.json").read_bytes() != components:
         problems.append("packwiz-installer changed the versions in mmc-pack.json")
     return problems
+
+
+def prism_icon_problems(instance: Path) -> list[str]:
+    """Find the icon as Prism Launcher does: an image at the root, named after the icon key."""
+    icon = read_instance_config(instance / "instance.cfg").get("iconKey", "default")
+    if icon == "default":
+        return ["instance.cfg has no iconKey, so the logo would replace Prism's default icon"]
+    return [] if (instance / f"{icon}.png").is_file() else [f"missing file: {icon}.png"]
 
 
 def install_problems(command: list[str], game: Path, name: str) -> list[str]:
@@ -130,11 +140,16 @@ def check_versions(components: dict, pack: Pack) -> list[str]:
 
 
 def pre_launch_command(config: Path) -> str:
-    """Read the command as Prism Launcher does. The file is in Qt's INI format."""
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read(config, encoding="utf-8")
-    general = parser["General"]
+    """Read the command as Prism Launcher does."""
+    general = read_instance_config(config)
     if not general.getboolean("OverrideCommands"):
         return ""  # Prism ignores the command without this setting.
     value = general["PreLaunchCommand"].removeprefix('"').removesuffix('"')
     return re.sub(r"\\(.)", r"\1", value)
+
+
+def read_instance_config(config: Path) -> configparser.SectionProxy:
+    """Read the settings in an instance.cfg. The file is in Qt's INI format."""
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(config, encoding="utf-8")
+    return parser["General"]
