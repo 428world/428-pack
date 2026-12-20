@@ -233,7 +233,9 @@ If several apply, raise the highest part only and set the lower parts to 0.
 
 Only repo admins can release. Never push a `v*` tag yourself: the **Tag a release** workflow creates it.
 
-1. In a pull request, set the new `version` in every `packs/<pack>/pack.toml`. Merge it.
+1. In **Actions > Bump the version**, select **Run workflow**. Keep the branch on `main` and choose the part to raise. The workflow opens a pull request that sets the new `version` in every `packs/<pack>/pack.toml`, and shows the tag and the release notes. In that pull request, select **Approve workflows to run**, because GitHub does not start the check by itself for a bot. Merge it when the check passes.
+
+   If a pull request with mod changes already set the new version, skip this step.
 2. Update your copy of `main`, then check the tag and read the release notes. This publishes nothing:
 
    ```sh
@@ -295,6 +297,10 @@ A repo admin does this before the first release:
 
 1. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 2. In **Settings > Environments > github-pages**, under **Deployment branches and tags**, add a tag rule for `v*`. By default only `main` can publish the site, so a release would fail.
+
+### Set up the version bump once
+
+In **Settings > Actions > General > Workflow permissions**, a repo admin selects **Allow GitHub Actions to create and approve pull requests**. Without it, **Bump the version** cannot open its pull request.
 
 ### Set up the release tags once
 
