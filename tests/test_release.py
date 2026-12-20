@@ -135,6 +135,24 @@ class ReleaseTest(unittest.TestCase):
         )
         self.assertNotIn("without approval", result.stdout)
 
+    def test_tells_operators_that_servers_refuse_a_minecraft_version_they_cannot_install(self):
+        self.write_pack("smp", minecraft="26.10")
+        self.publish("v1.0.0+26.10")
+        # The start script cannot read the second version.
+        for minecraft in ("26.9", "26.11-rc1"):
+            with self.subTest(minecraft=minecraft):
+                self.write_pack("smp", version="2.0.0", minecraft=minecraft)
+                result = self.release(f"v2.0.0+{minecraft}", "--released", "v1.0.0+26.10")
+                self.assert_notes(
+                    result,
+                    f"Minecraft changed from 26.10 to {minecraft}",
+                    "SMP and CMP **do not start with this release**",
+                    "`ALLOW_MINECRAFT` cannot approve it",
+                    "before the next restart",
+                    '\n> ```yaml\n>   SKIP_PACK_UPDATE: "1"\n> ```\n',
+                )
+                self.assertNotIn('ALLOW_MINECRAFT: "', result.stdout)
+
     def test_flags_only_the_loader_when_only_the_loader_changed(self):
         self.write_pack("smp")
         self.publish("v1.0.0+26.4")

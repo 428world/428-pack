@@ -16,6 +16,8 @@ from mod_changes import Mod, PackContents, first_mods, mod_changes
 from packs import ROOT, Pack, PackError, differing_versions, discover, read_toml
 
 TAG = re.compile(r"v(?P<version>[0-9]+\.[0-9]+\.[0-9]+)\+(?P<minecraft>[0-9A-Za-z.-]+)")
+# The same as in server/start.sh.
+MINECRAFT_NUMBERS = re.compile(r"[0-9]+(\.[0-9]+)+")
 
 
 def check_tag(tag: str, packs: list[Pack]) -> None:
@@ -185,6 +187,17 @@ def operator_steps(before: dict[str, str], current: dict[str, str]) -> list[str]
             "> Server operators: SMP and CMP install this loader version by themselves at their next "
             "start, without approval."
         ]
+    if not can_upgrade(before["Minecraft"], minecraft):
+        return [
+            "> Server operators: SMP and CMP **do not start with this release**, because they never "
+            f"move from Minecraft {before['Minecraft']} to {minecraft}. `ALLOW_MINECRAFT` cannot "
+            "approve it. To keep the installed release running, add this to `environment` in "
+            "MCDReforged's `config.yml` on each of them before the next restart:",
+            ">",
+            "> ```yaml",
+            '>   SKIP_PACK_UPDATE: "1"',
+            "> ```",
+        ]
     return [
         "> Server operators: SMP and CMP keep their installed release until you approve Minecraft "
         f"{minecraft} on each of them. The upgrade converts the world, and only a backup can undo "
@@ -196,6 +209,19 @@ def operator_steps(before: dict[str, str], current: dict[str, str]) -> list[str]
         f'>   ALLOW_MINECRAFT: "{minecraft}"',
         "> ```",
     ]
+
+
+def can_upgrade(installed: str, released: str) -> bool:
+    """Whether server/start.sh can upgrade to this Minecraft version, if an operator approves it.
+
+    It compares versions by their numbers, and refuses an older one and one that has another form.
+    """
+    if not MINECRAFT_NUMBERS.fullmatch(released):
+        return False
+    if not MINECRAFT_NUMBERS.fullmatch(installed):
+        return True
+    old, new = ([int(part) for part in version.split(".")] for version in (installed, released))
+    return new > old
 
 
 def main() -> int:
