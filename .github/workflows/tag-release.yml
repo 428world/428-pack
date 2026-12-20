@@ -1,4 +1,4 @@
-name: Tag a release
+name: Release
 
 on:
   workflow_dispatch:
@@ -52,7 +52,7 @@ jobs:
           mkdir release
           python3 scripts/github_release.py notes "$TAG" release
           cat release/notes.md
-      # A tag made with github.token would not start the release workflow, and the tag ruleset
+      # A tag made with github.token would not start Publish release (automatic), and the tag ruleset
       # only lets the app create one.
       - name: Create the tag as the GitHub App
         env:

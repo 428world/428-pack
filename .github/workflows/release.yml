@@ -1,4 +1,4 @@
-name: Release packs
+name: Publish release (automatic)
 
 on:
   push:

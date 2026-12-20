@@ -45,7 +45,7 @@ jobs:
           fi
           major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
           if [[ -z "$(git tag --list "v$current+*")" ]]; then
-            echo "::error::Version $current has no tag yet, so it needs no bump. Run Tag a release."
+            echo "::error::Version $current has no tag yet, so it needs no bump. Run Release."
             exit 1
           fi
           case "$PART" in
@@ -78,7 +78,7 @@ jobs:
           # Replaces a branch that an earlier, failed run left behind.
           git push --force origin "$branch"
           {
-            echo "Merging this publishes nothing. After the merge, run **Tag a release** on \`main\`. It creates \`$TAG\`."
+            echo "Merging this publishes nothing. After the merge, run **Release** on \`main\`. It creates \`$TAG\`."
             echo
             echo "The release notes will be:"
             echo

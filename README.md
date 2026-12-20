@@ -238,23 +238,23 @@ If several apply, raise the highest part only and set the lower parts to 0.
 
 ### Release
 
-Only repo admins can release. Never push a `v*` tag yourself: the **Tag a release** workflow creates it.
+Only repo admins can release. Never push a `v*` tag yourself: the **Release** workflow creates it.
 
 1. In **Actions > Bump the version**, select **Run workflow**. Keep the branch on `main` and choose the part to raise. The workflow opens a pull request that sets the new `version` in every `packs/<pack>/pack.toml`, and shows the tag and the release notes. In that pull request, select **Approve workflows to run**, because GitHub does not start the check by itself for a bot. Merge it when the check passes.
 
    If a pull request with mod changes already set the new version, skip this step.
-2. In **Actions > Tag a release**, select **Run workflow**. Keep the branch on `main`. It asks for nothing, and no approval is needed.
+2. In **Actions > Release**, select **Run workflow**. Keep the branch on `main`. It asks for nothing, and no approval is needed.
 
 The workflow builds the tag from the version and Minecraft version in the packs, checks it, shows the release notes and creates the tag on the commit it checked. If the packs disagree or the tag is not newer than the latest release, it stops and creates nothing.
 
-The new tag starts the release workflow, which does the following, in this order:
+The new tag starts **Publish release (automatic)**, which does the following, in this order:
 
 1. Checks the tag and runs the full check.
 2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
-The release workflow stops before it publishes anything if:
+**Publish release (automatic)** stops before it publishes anything if:
 
 - The tag has the wrong form, or disagrees with the version or Minecraft version of any pack.
 - The packs use different loader versions.
@@ -302,7 +302,7 @@ In **Settings > Actions > General > Workflow permissions**, a repo admin selects
 
 ### Set up the release tags once
 
-The **Tag a release** workflow creates tags as a GitHub App, because tags that a workflow creates with its own token do not start the release workflow. An admin of the organization and the repo does this:
+The **Release** workflow creates tags as a GitHub App, because tags that a workflow creates with its own token do not start **Publish release (automatic)**. An admin of the organization and the repo does this:
 
 1. In the organization's **Settings > Developer settings > GitHub Apps**, create an app. Turn the webhook off, and give it one repository permission: **Contents: Read and write**. Generate a private key, then install the app on this repo only.
 2. In the repo's **Settings > Environments**, create `release`. Under **Deployment branches and tags**, allow only the `main` branch. Do not add required reviewers.
