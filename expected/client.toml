@@ -3,6 +3,7 @@ side = "client"
 mods = [
     "appleskin",
     "axiom",
+    "bobby",
     "carpet",
     "carpet428",
     "chat_heads",

@@ -16,6 +16,11 @@ hash = "ac20cd4577bb6fc83332767473d0e91ef3824be1d4b149d461102f5423108a1d"
 metafile = true
 
 [[files]]
+file = "mods/bobby.pw.toml"
+hash = "5ca5d55ef0eee69404b47c362de7b4282f7d5886c857940a5082d4b86f062230"
+metafile = true
+
+[[files]]
 file = "mods/carpet.pw.toml"
 hash = "10e5e3604b2739ad845dbf288f3cbd1d6bc37a1460aeab54de0fb7e40c17ad14"
 metafile = true
