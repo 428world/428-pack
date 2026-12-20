@@ -243,18 +243,9 @@ Only repo admins can release. Never push a `v*` tag yourself: the **Tag a releas
 1. In **Actions > Bump the version**, select **Run workflow**. Keep the branch on `main` and choose the part to raise. The workflow opens a pull request that sets the new `version` in every `packs/<pack>/pack.toml`, and shows the tag and the release notes. In that pull request, select **Approve workflows to run**, because GitHub does not start the check by itself for a bot. Merge it when the check passes.
 
    If a pull request with mod changes already set the new version, skip this step.
-2. Update your copy of `main`, then check the tag and read the release notes. This publishes nothing:
+2. In **Actions > Tag a release**, select **Run workflow**. Keep the branch on `main`. It asks for nothing, and no approval is needed.
 
-   ```sh
-   git switch main
-   git pull --tags
-   python3 scripts/release.py v1.1.0+26.4 --released v1.0.0+26.4
-   ```
-
-   After `--released`, put the tag of the latest GitHub Release. Leave the option out for the first release.
-3. In **Actions > Tag a release**, select **Run workflow**. Keep the branch on `main` and enter the tag. No approval is needed.
-
-The workflow checks the tag in the same way and creates it on the commit it checked. If the tag is wrong, it stops and creates nothing.
+The workflow builds the tag from the version and Minecraft version in the packs, checks it, shows the release notes and creates the tag on the commit it checked. If the packs disagree or the tag is not newer than the latest release, it stops and creates nothing.
 
 The new tag starts the release workflow, which does the following, in this order:
 
