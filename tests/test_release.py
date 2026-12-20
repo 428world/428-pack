@@ -122,13 +122,32 @@ class ReleaseTest(unittest.TestCase):
             "(https://github.com/428world/428-pack#modrinth-app) before the next launch.\n",
         )
 
+    def test_tells_operators_how_to_approve_a_new_minecraft_version(self):
+        self.write_pack("smp", minecraft="26.9")
+        self.publish("v1.0.0+26.9")
+        self.write_pack("smp", version="2.0.0", minecraft="26.10")
+        result = self.release("v2.0.0+26.10", "--released", "v1.0.0+26.9")
+        self.assert_notes(
+            result,
+            "**back up its world, `mods` and `packwiz.json`**",
+            # Without the quotes, YAML would read 26.10 as 26.1.
+            '\n> ```yaml\n>   ALLOW_MINECRAFT: "26.10"\n> ```\n',
+        )
+        self.assertNotIn("without approval", result.stdout)
+
     def test_flags_only_the_loader_when_only_the_loader_changed(self):
         self.write_pack("smp")
         self.publish("v1.0.0+26.4")
         self.write_pack("smp", version="1.0.1", fabric="0.21.0")
         result = self.release("v1.0.1+26.4", "--released", "v1.0.0+26.4")
-        self.assert_notes(result, "Fabric loader changed from 0.20.1 to 0.21.0")
+        self.assert_notes(
+            result,
+            "Fabric loader changed from 0.20.1 to 0.21.0",
+            "\n> Server operators: SMP and CMP install this loader version by themselves at their "
+            "next start, without approval.\n",
+        )
         self.assertNotIn("Minecraft changed", result.stdout)
+        self.assertNotIn("ALLOW_MINECRAFT", result.stdout)
 
     def test_says_when_neither_version_changed(self):
         self.write_pack("smp")
@@ -138,6 +157,8 @@ class ReleaseTest(unittest.TestCase):
         result = self.release("v1.1.0+26.4", "--released", "v1.0.0+26.4")
         self.assert_notes(result, "have not changed since v1.0.0+26.4")
         self.assertNotIn("[!IMPORTANT]", result.stdout)
+        self.assertNotIn("Server operators", result.stdout)
+        self.assertNotIn("ALLOW_MINECRAFT", result.stdout)
 
     def test_compares_with_the_highest_release_and_ignores_unreleased_tags(self):
         for version, minecraft in (("1.9.0", "26.3"), ("1.10.0", "26.4"), ("1.11.0", "26.5")):
