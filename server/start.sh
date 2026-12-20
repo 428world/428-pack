@@ -16,6 +16,8 @@ set -eu
 
 tools=.packwiz
 github=https://github.com/packwiz
+# Keep the URL and the SHA-256 in install_server the same as in scripts/tools.py.
+fabric_installer=https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar
 # The mods as they were before an install that has not succeeded yet.
 mods_before=$tools/mods-before
 # The pack's mods before an install, until those that left the pack are gone.
@@ -41,32 +43,44 @@ installed_mods=packwiz.json
 # never from an interrupted first install. It is from a backup, and its world can be older than the pack.
 first_installed_mods=$tools/first-packwiz.json
 
+# The reasons why the installed mods cannot start.
+unfinished="the last install did not finish"
+no_mods="the mods are missing"
+no_record="the versions of the mods are unknown"
+other_minecraft="the mods need another Minecraft version"
+
 say() {
     echo "[start.sh] $*"
 }
 
 stop() {
     say "Server not started: $*"
-    if half_installed; then
+    problem=$(installed_mods_problem)
+    [ "$problem" = "$unfinished" ] || forget_failed_install
+    case $problem in
+    "$unfinished")
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
-        exit 1
-    fi
-    forget_failed_install
-    if ! has_installed_pack; then
+        ;;
+    "$no_mods")
         say "There is no installed pack to start with, so an install must succeed first."
-    elif [ -z "$(recorded_versions)" ]; then
+        ;;
+    "$no_record")
         say "$mods_versions does not say which versions the installed mods were made for."
         say "Let an install finish, or restore mods and packwiz.json from a backup that has this file."
-    elif ! mods_fit_server; then
+        ;;
+    "$other_minecraft")
         say "The installed mods were made for $(describe "$(recorded_versions)")."
         say "The installed server is $(describe "$(installed_server)")."
         say "To go back to the version of the mods, remove ALLOW_MINECRAFT, delete $servers, restore the"
         say "world from the same backup as the mods, and start with SKIP_PACK_UPDATE=1. See the README."
         say "To stay on the version of the server, start without SKIP_PACK_UPDATE. That converts an older world."
-    elif [ "${SKIP_PACK_UPDATE:-}" != 1 ]; then
-        say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
-    fi
+        ;;
+    *)
+        [ "${SKIP_PACK_UPDATE:-}" = 1 ] ||
+            say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
+        ;;
+    esac
     exit 1
 }
 
@@ -112,14 +126,17 @@ has_sha256() {
     [ -f "$1" ] && [ "$(sha256sum <"$1" | cut -d ' ' -f 1)" = "$2" ]
 }
 
+download() {
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$1" "$2"
+}
+
 # Makes sure that a tool is the pinned build, and downloads it if it is missing or different.
 fetch() {
     name=${1##*/}
     has_sha256 "$tools/$name" "$2" && return
     say "Downloading $name"
     mkdir -p "$tools"
-    curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$tools/$name" "$1" ||
-        stop "could not download $name from $1"
+    download "$tools/$name" "$1" || stop "could not download $name from $1"
     has_sha256 "$tools/$name" "$2" || stop "$name from $1 has the wrong SHA-256"
 }
 
@@ -144,17 +161,27 @@ installed_server() {
 }
 
 # The versions that the installed mods were made for, or nothing if the record is missing or unreadable.
+# The pattern accepts the same versions as pack_versions.
 recorded_versions() {
     [ -f "$mods_versions" ] || return 0
     grep -xE '[0-9]+(\.[0-9]+)+ [0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.+-]+)?' "$mods_versions" || true
 }
 
-# Whether the installed mods can start without converting the world. Their loader version can differ
-# from the installed one, and the server can be missing, because start_installed_mods installs both.
-mods_fit_server() {
+# Why the installed mods cannot start without a mix of releases or a converted world, or nothing if
+# they can. Their loader version can differ from the installed one, and the server can be missing,
+# because start_installed_mods installs both.
+installed_mods_problem() {
     recorded=$(recorded_versions)
     versions=$(installed_server)
-    [ -n "$recorded" ] && { [ -z "$versions" ] || [ "${versions% *}" = "${recorded% *}" ]; }
+    if half_installed; then
+        echo "$unfinished"
+    elif ! has_installed_pack; then
+        echo "$no_mods"
+    elif [ -z "$recorded" ]; then
+        echo "$no_record"
+    elif [ -n "$versions" ] && [ "${versions% *}" != "${recorded% *}" ]; then
+        echo "$other_minecraft"
+    fi
 }
 
 # Replaces a file in one step, so that an interruption cannot leave half of it.
@@ -163,15 +190,20 @@ write_file() {
     { printf '%s\n' "$2" >"$1.new" && mv -f "$1.new" "$1"; } || stop "could not write $1"
 }
 
-# The Minecraft version of a server JAR, or "unknown".
-jar_minecraft() {
+# What a server JAR says about itself: the first word of a value in its version.json. Fails if there is none.
+jar_value() {
     python3 -I -c '
 import json, sys, zipfile
-print(json.loads(zipfile.ZipFile(sys.argv[1]).read("version.json"))["id"].split()[0])' "$1" 2>/dev/null ||
-        echo unknown
+print(str(json.loads(zipfile.ZipFile(sys.argv[1]).read("version.json"))[sys.argv[2]]).split()[0])' "$1" "$2" 2>/dev/null
+}
+
+# The Minecraft version of a server JAR, or "unknown".
+jar_minecraft() {
+    jar_value "$1" id || echo unknown
 }
 
 # The versions that pack.toml names. One that is missing or has another form is "unknown".
+# The forms are the same as in recorded_versions, or the script could not read its own record.
 pack_versions() {
     python3 -I -c '
 import re, sys, tomllib
@@ -246,15 +278,13 @@ start_installed_mods() {
 
 # For a release that must wait: starts the installed one, or stops if it is missing or not complete.
 start_installed_release() {
-    if half_installed || ! has_installed_pack || ! mods_fit_server; then
-        stop "$1"
-    fi
+    [ -z "$(installed_mods_problem)" ] || stop "$1"
     say "Starting the installed release, because $1"
     start_installed_mods
 }
 
-# Returns if the pack can be installed on the server that runs here. Otherwise it changes nothing,
-# and starts the installed release if the pack only waits for approval.
+# Whether the pack can be installed on the server that runs here now. If not, the pack waits for
+# approval, and this says how to approve it. Stops if an approval would not help.
 check_versions() {
     running=$(running_versions)
     case $1 in
@@ -279,25 +309,23 @@ check_versions() {
         say "The installed Minecraft version is unknown. Do not approve a version older than the world's."
     if [ "${ALLOW_MINECRAFT:-}" = "${1% *}" ]; then
         say "ALLOW_MINECRAFT approves Minecraft ${1% *}, so the script installs it"
-        return
+        return 0
     fi
     say "A Minecraft upgrade converts the world, and only a backup can undo that. Back up the world first."
     say "Then approve the upgrade with this setting, under environment in config.yml, and start again:"
     say "  ALLOW_MINECRAFT: \"${1% *}\""
-    start_installed_release "Minecraft ${1% *} is not approved, so nothing was changed"
+    return 1
 }
 
 # Installs a server next to the one that runs here now, unless it is already there.
 install_server() {
     folder=$(server_folder "$1")
     ! is_complete_server "$folder" || return 0
-    # Keep this the same as in scripts/tools.py.
-    fetch https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar \
-        61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f
+    fetch "$fabric_installer" 61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f
     say "Installing $(describe "$1")"
     rm -rf "$incomplete_server"
     mkdir -p "$incomplete_server"
-    java -jar "$tools/fabric-installer-1.1.2.jar" server -dir "$incomplete_server" \
+    java -jar "$tools/${fabric_installer##*/}" server -dir "$incomplete_server" \
         -mcversion "${1% *}" -loader "${1#* }" -downloadMinecraft </dev/null ||
         stop "could not install the server. The reason is in the lines above."
     [ "$(jar_minecraft "$incomplete_server/server.jar")" = "${1% *}" ] ||
@@ -308,9 +336,7 @@ install_server() {
 
 # The Java version that a server JAR needs, or nothing if it does not state one.
 needed_java() {
-    python3 -I -c '
-import json, sys, zipfile
-print(int(json.loads(zipfile.ZipFile(sys.argv[1]).read("version.json"))["java_version"]))' "$1" 2>/dev/null || true
+    jar_value "$1" java_version || true
 }
 
 # The installed Java version, such as 25. Java 8 calls itself 1.8.
@@ -406,10 +432,11 @@ install_pack() {
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
     say "Installing the pack from $PACK_URL"
-    curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$checked_pack" "$PACK_URL" ||
+    download "$checked_pack" "$PACK_URL" ||
         stop "could not install the pack, because its pack.toml could not be downloaded"
     pack=$(pack_versions)
-    check_versions "$pack"
+    check_versions "$pack" ||
+        start_installed_release "Minecraft ${pack% *} is not approved, so nothing was changed"
     install_server "$pack"
     # If Java is too old, the new server stays in its folder, so that later starts do not download it.
     # A server that has already been switched to is not checked: there is no other release to start.
@@ -458,10 +485,8 @@ if [ -n "${SERVER_JAR:-}" ]; then
 fi
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
-    ! half_installed || stop "SKIP_PACK_UPDATE is 1, but the last install did not finish"
-    has_installed_pack || stop "SKIP_PACK_UPDATE is 1, but the mods are missing"
-    [ -n "$(recorded_versions)" ] || stop "SKIP_PACK_UPDATE is 1, but the versions of the mods are unknown"
-    mods_fit_server || stop "SKIP_PACK_UPDATE is 1, but the mods need another Minecraft version"
+    problem=$(installed_mods_problem)
+    [ -z "$problem" ] || stop "SKIP_PACK_UPDATE is 1, but $problem"
     say "SKIP_PACK_UPDATE is 1, so the pack is not updated"
     start_installed_mods
 fi

@@ -519,7 +519,7 @@ class ServerStartTest(unittest.TestCase):
         self.release(minecraft="26.3", alpha="1")
         self.assert_started(self.start(), "26.3")
         # As the older start scripts left it.
-        shutil.rmtree(self.server / ".packwiz" / "servers")
+        self.delete_servers()
         (self.server / "mods" / "pack-versions.txt").unlink()
         self.install_by_hand("26.3")
         self.release(alpha="2")
@@ -622,7 +622,7 @@ class ServerStartTest(unittest.TestCase):
     def test_does_not_start_a_missing_server_again_while_java_is_too_old_for_it(self):
         self.release(alpha="1")
         self.assert_started(self.start())
-        shutil.rmtree(self.server / ".packwiz" / "servers")
+        self.delete_servers()
         self.release(alpha="2")
         for skip in ("", "1"):
             result = self.start(INSTALLED_JAVA="21", SKIP_PACK_UPDATE=skip)
@@ -903,10 +903,10 @@ class ServerStartTest(unittest.TestCase):
         self.assertEqual(self.installed(), ["alpha-2.jar", "beta-2.jar"])
 
     def interrupt_everywhere(self, *releases, **approval):
-        """Kill the last release's update before each command that changes files.
+        """Kill the last release's install before each command that changes files.
 
         After each kill, SKIP_PACK_UPDATE and a start without approval must start a whole release or
-        nothing, and a start with the approval must finish the update. A release is its Minecraft
+        nothing, and a start with the approval must finish the install. A release is its Minecraft
         version, its loader version and its mods.
         """
         minecraft, loader, mods = releases[-1]

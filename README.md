@@ -210,7 +210,7 @@ To change a version, edit all of these in one pull request:
 The start script runs the Fabric installer to install Minecraft and Fabric on SMP and CMP. It is pinned by URL and SHA-256. To change its version, edit both of these in one pull request. The check fails if they differ:
 
 - `scripts/tools.py`: the URL and SHA-256 that the check uses.
-- `server/start.sh`: the same URL and SHA-256, and the JAR's name in the command that runs it.
+- `server/start.sh`: the same URL, in `fabric_installer`, and the same SHA-256, in `install_server`.
 
 Compare the SHA-256 with the one that Fabric publishes, at the installer's URL with `.sha256` added. The tests replace the installer, so also run the new start script once in an empty folder, until the server asks you to accept the EULA. After the release, download the script again in [SMP and CMP](#running-smp-and-cmp).
 
