@@ -12,5 +12,5 @@ SMP and CMP install the Minecraft and Fabric loader versions that the released p
 ## Consequences
 
 - After a release with a new Minecraft version, a server can stay on the old release until it is approved. SMP and CMP can be on different versions in the meantime.
-- The script never moves a server to an older Minecraft version. Going back means restoring a backup and reinstalling by hand.
+- A release never moves a server to an older Minecraft version. To go back, an operator restores a backup and deletes the installed server. The script then installs the versions that the restored mods were made for.
 - The script does not notice a world from another version. If an operator restores only an older world on an upgraded server, the next start converts it again.

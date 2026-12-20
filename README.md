@@ -259,7 +259,7 @@ The workflow checks the tag in the same way and creates it on the commit it chec
 The new tag starts the release workflow, which does the following, in this order:
 
 1. Checks the tag and runs the full check.
-2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. For a new Minecraft version, they show operators the exact `ALLOW_MINECRAFT` setting and tell them to make a backup first. If only the loader version changed, they say that SMP and CMP install it at their next start, without approval. If neither changed, they ask for no action. The notes of the first release list all its mods as added.
+2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. For a new Minecraft version, they show operators the exact `ALLOW_MINECRAFT` setting and tell them to make a backup first. If only the loader version changed, they say that SMP and CMP install it at their next start, without approval. For an older Minecraft version, they say that SMP and CMP do not start with the release, and how to keep the installed one. If neither changed, they ask for no action. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
@@ -319,7 +319,7 @@ The workflow on `main` is what limits releases to admins. Before you give write 
 
 ## Running SMP and CMP
 
-SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, with the Minecraft and Fabric loader versions that the pack names, then starts that server. A newer Minecraft version [needs approval](#approve-a-minecraft-upgrade) first. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods and no server files.
+SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, with the Minecraft and Fabric loader versions that the pack names, then starts that server. A newer Minecraft version [needs approval](#approve-a-minecraft-upgrade) first. It adds missing mods, updates changed ones and removes mods that the pack no longer has. If nothing changed, it downloads no mods and no server files.
 
 > [!WARNING]
 > Any start of SMP or CMP can change its mods and its Fabric loader, including a restart after a crash or a reboot. Only a Minecraft upgrade waits for [approval](#approve-a-minecraft-upgrade). Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`. `mods/pack-versions.txt` records the Minecraft and loader versions that the mods were made for.
@@ -330,7 +330,7 @@ The commands below run inside the container, in the server folder: `/mcdr/server
 
 Do this once for SMP and once for CMP.
 
-1. Stop SMP or CMP and **back up its world**.
+1. Stop SMP or CMP and **back up its world**. If the server folder has no `server.jar`, for example because yours has another name, check that the world was last played on the pack's Minecraft version. Without that file, the script treats the server as new, so **the first start converts an older world without asking for approval**.
 2. Move every mod JAR out of the mods folder. packwiz-installer never removes a mod that it did not install, so a leftover mod would be there twice.
 
    ```sh
@@ -417,8 +417,21 @@ Do these steps in this order:
    rm -r .packwiz/servers
    ```
 
-4. Restore the world, `mods` and `packwiz.json` from the backup, replacing the current ones. Check that `mods/pack-versions.txt` names the old Minecraft version. Without that file, the script does not know which version to install.
-5. Set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) to `"1"` in `config.yml`, then start SMP or CMP. The script installs the Minecraft and loader versions that the restored mods were made for, and starts them.
+4. Restore the world, `mods` and `packwiz.json` from the backup, replacing the current ones. Then delete what the script remembers of an install that failed after the backup. Otherwise it takes the restored mods for a mix of two releases:
+
+   ```sh
+   rm -f .packwiz/mods-before
+   ```
+
+   Only do this after you restored both `mods` and `packwiz.json`.
+5. Check that `mods/pack-versions.txt` names the old Minecraft version. A backup from before you [moved to the new start script](#move-an-existing-server-to-the-new-start-script) does not have this file. Create it with the Minecraft and loader versions that the backup was made with, for example:
+
+   ```sh
+   echo "26.4 0.20.1" > mods/pack-versions.txt
+   ```
+
+   These must be the versions that the world was last played on, because the script cannot check that.
+6. Set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) to `"1"` in `config.yml`, then start SMP or CMP. The script installs the Minecraft and loader versions that the restored mods were made for, and starts them.
 
 If you remove `SKIP_PACK_UPDATE` later, the upgrade is pending again, and the restored release keeps running until you approve.
 
@@ -437,7 +450,7 @@ If Java is too old for the installed release too, nothing starts until you chang
 Older start scripts ran a Fabric server that you installed by hand. To move SMP or CMP over, do this once on each:
 
 1. Make sure that its Minecraft version is the one in the latest release. **Do this before a release that changes Minecraft**: if the `server.jar` in the server folder has an older Minecraft version than the pack, the new script does not start until you [approve the upgrade](#approve-a-minecraft-upgrade), because it has no server of its own to run yet. The loader version can differ.
-2. Stop it and back up its world, `mods` and `packwiz.json`.
+2. Stop it and back up its world, `mods` and `packwiz.json`. Write down its Minecraft and loader versions. This backup has no `mods/pack-versions.txt`, so you need them to [go back](#go-back-after-a-minecraft-upgrade) to it.
 3. Download the new `start.sh`, as in [Switch SMP or CMP to its pack](#switch-smp-or-cmp-to-its-pack).
 4. Remove `SERVER_JAR` from `config.yml` and from the container's environment variables, if it is there.
 5. Start it. `SKIP_PACK_UPDATE` does not work until this start succeeds, because there is no record of the versions that the mods were made for yet.
@@ -470,14 +483,16 @@ With this setting, the script starts the Minecraft and loader versions in `mods/
 The script refuses this setting in these cases:
 
 - There is no installed pack to start with. If the first install fails, fix the cause and start again.
-- `mods/pack-versions.txt` is missing or unreadable. Let an install finish, or restore `mods` and `packwiz.json` from a backup that has the file.
+- `mods/pack-versions.txt` is missing or unreadable. Let an install finish, or restore `mods` and `packwiz.json` from a backup that has the file. For an older backup, [create it](#go-back-after-a-minecraft-upgrade).
 - The mods were made for another Minecraft version than that of the installed server, for example because you restored only `mods` and `packwiz.json`. The console shows both versions. To use the version of the mods, [go back](#go-back-after-a-minecraft-upgrade). To stay on the version of the server, remove `SKIP_PACK_UPDATE` and start again, but not with an older world, because that converts it.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 
 - Remove `SKIP_PACK_UPDATE` and start again, so that the install can finish. It only downloads what is missing.
-- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then start with `SKIP_PACK_UPDATE`.
+- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then delete `.packwiz/mods-before` and start with `SKIP_PACK_UPDATE`.
 
 The script compares the mods with a list it made before the failed install, in `.packwiz/mods-before`. If you restored an older backup or changed the mods yourself, they do not match that list. Delete the file only if you are sure that the mods belong together.
 
-**If the script could not delete a mod that left the pack**, the console names the file. Make sure that the script can change the `mods` folder, or delete the file yourself, then start again. Until then, `SKIP_PACK_UPDATE` starts with the mods of the previous release, unless the install changed other mods.
+**If a mod of your own is missing after an interrupted install**, look in `.packwiz/removed-mods`. If the script was killed during an install, it cannot tell the mods that the install added from those that you added or restored afterwards. The next install moves the ones that are not in the pack to that folder, and the console names each one. Move yours back to `mods`, then restart. You can delete the others.
+
+**If the script could not move a mod that left the pack**, the console names the file. Make sure that the script can change the `mods` folder, or delete the file yourself, then start again. Until then, `SKIP_PACK_UPDATE` starts with the mods of the previous release, unless the install changed other mods.

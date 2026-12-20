@@ -304,6 +304,23 @@ class ServerStartTest(unittest.TestCase):
         self.assertIn("not approved", result.stdout)
         self.assertEqual(self.installed(), ["alpha-1.jar"])
 
+    def test_goes_back_after_a_later_install_failed_as_the_readme_says(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        restore = self.back_up()
+        self.release(minecraft="26.5", alpha="2")
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.5"), "26.5")
+        self.release(minecraft="26.5", alpha="3", beta="3")
+        (self.site / "beta-3.jar").unlink()
+        self.assert_not_started(self.start(), "mix")
+        self.delete_servers()
+        restore()
+        (self.server / ".packwiz" / "mods-before").unlink()
+        # The backup is from an older start script.
+        (self.server / "mods" / "pack-versions.txt").write_text("26.4 0.20.1\n")
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
     def test_detects_mixed_mods_when_the_mods_folder_is_a_symlink(self):
         (self.server / "storage").mkdir()
         (self.server / "mods").symlink_to("storage")
