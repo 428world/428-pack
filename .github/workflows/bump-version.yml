@@ -78,7 +78,7 @@ jobs:
           # Replaces a branch that an earlier, failed run left behind.
           git push --force origin "$branch"
           {
-            echo "Merging this publishes nothing. After the merge, run **Tag a release** on \`main\` with \`$TAG\`."
+            echo "Merging this publishes nothing. After the merge, run **Tag a release** on \`main\`. It creates \`$TAG\`."
             echo
             echo "The release notes will be:"
             echo

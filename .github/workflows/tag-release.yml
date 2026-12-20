@@ -2,11 +2,6 @@ name: Tag a release
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag, such as v1.1.0+26.4
-        required: true
-        type: string
 
 permissions: {}
 
@@ -41,10 +36,19 @@ jobs:
           fetch-depth: 0 # The release notes read the packs at the previous release's tag.
           persist-credentials: false
       - name: Check the tag and show the release notes
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
         run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' packs/*/pack.toml | sort -u)
+          minecraft=$(sed -n 's/^minecraft = "\(.*\)"$/\1/p' packs/*/pack.toml | sort -u)
+          if [[ "$version" == *$'\n'* || "$minecraft" == *$'\n'* ]]; then
+            echo "::error::The packs do not share one version and one Minecraft version."
+            exit 1
+          fi
+          TAG="v$version+$minecraft"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Tag: $TAG"
           mkdir release
           python3 scripts/github_release.py notes "$TAG" release
           cat release/notes.md
@@ -55,7 +59,7 @@ jobs:
           APP_ID: ${{ vars.RELEASE_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
           now=$(date +%s)
