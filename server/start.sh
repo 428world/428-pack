@@ -126,33 +126,51 @@ print(minecraft, loader)' \
 }
 
 # Waits a few seconds, and succeeds if the console sent "stop". It discards all other input, because
-# it was not meant for the server that starts later.
+# it was not meant for the server that starts later. A line can arrive in parts: $1 is the start of an
+# unfinished one, and this prints the start of the next (at most 100 bytes, enough to tell it from "stop").
 console_stops() {
     python3 -I -c '
 import os, select, sys, time
 end = time.monotonic() + 3
+unfinished = os.fsencode(sys.argv[1])
 while (left := end - time.monotonic()) > 0:
     if select.select([0], [], [], left)[0]:
         text = os.read(0, 65536)
-        if b"stop" in (line.strip() for line in text.splitlines()):
+        *lines, unfinished = (unfinished + text).split(b"\n")
+        if b"stop" in (line.strip() for line in lines):
             sys.exit(0)
+        unfinished = unfinished[:100]
         if not text:  # The console is closed.
             time.sleep(left)
-sys.exit(1)'
+sys.stdout.buffer.write(unfinished)
+sys.exit(1)' "$1"
 }
 
-# Waits until the installed versions are no longer those in $1. They must be the same twice in a row,
-# because fabric-installer replaces the JARs one after the other.
+# Succeeds if the pack no longer needs the versions in $1. A failed download is not a reason to stop
+# waiting, so it is ignored.
+pack_needs_other_versions() {
+    curl -fsSL --connect-timeout 5 --max-time 10 -o "$release/pack.toml" "$PACK_URL" 2>/dev/null &&
+        latest=$(needed_versions 2>/dev/null) && [ "$latest" != "$1" ]
+}
+
+# Waits until the installed versions are no longer those in $1, or the pack no longer needs those in
+# $2. The installed ones must be the same twice in a row, because fabric-installer replaces the JARs
+# one after the other.
 wait_for_other_versions() {
     previous=$1
+    unfinished_line=
+    looks=0
     while :; do
-        if console_stops; then
+        if unfinished_line=$(console_stops "$unfinished_line"); then
             say "Stopped waiting"
             exit 0
         fi
         current=$(installed_versions 2>/dev/null) || current=$1
         [ "$current" = "$1" ] || [ "$current" != "$previous" ] || return 0
         previous=$current
+        # Every 10 looks at the console, which is about 30 seconds.
+        looks=$(((looks + 1) % 10))
+        [ "$looks" != 0 ] || ! pack_needs_other_versions "$2" || return 0
     done
 }
 
@@ -175,8 +193,8 @@ require_versions() {
     explain_other_start
     # Exiting would make Docker restart the container again and again.
     say "Minecraft is not started yet, and no mods were changed. Waiting for those versions."
-    wait_for_other_versions "$installed"
-    say "The installed versions changed. Checking them."
+    wait_for_other_versions "$installed" "$needed"
+    say "The installed versions, or those that the pack needs, changed. Checking them."
     # Read the pack again: a newer release can be out by now.
     require_versions
 }
@@ -185,24 +203,29 @@ require_versions() {
 # there. Fails if a hash is wrong, which happens if a newer release has replaced the files.
 download_release() {
     python3 -I -c '
-import concurrent.futures, hashlib, pathlib, subprocess, sys, tomllib, urllib.parse
+import concurrent.futures, hashlib, pathlib, subprocess, sys, tempfile, tomllib, urllib.parse
 site = sys.argv[1].rpartition("/")[0]
-release = pathlib.Path(sys.argv[2])
+release = pathlib.Path(sys.argv[2]).resolve()
 
 def has_hash(file, algorithm, wanted):
     return file.is_file() and hashlib.new(algorithm, file.read_bytes()).hexdigest() == wanted
 
 def fetch_file(path, algorithm, wanted):
-    file = release / path
+    file = (release / path).resolve()
+    if not file.is_relative_to(release):
+        sys.exit(f"[start.sh] The pack has a file outside the release folder: {path}")
     if has_hash(file, algorithm, wanted):
         return
     file.parent.mkdir(parents=True, exist_ok=True)
     url = f"{site}/{urllib.parse.quote(path)}"
     options = "-fsSL --retry 3 --connect-timeout 10 --max-time 60".split()
-    if subprocess.run(["curl", *options, "-o", file, url]).returncode:
-        sys.exit(f"[start.sh] Could not download {url}")
-    if not has_hash(file, algorithm, wanted):
-        sys.exit(f"[start.sh] {url} has the wrong hash. A newer release may be replacing it.")
+    with tempfile.TemporaryDirectory(dir=release) as folder:
+        download = pathlib.Path(folder, "download")
+        if subprocess.run(["curl", *options, "-o", download, url]).returncode:
+            sys.exit(f"[start.sh] Could not download {url}")
+        if not has_hash(download, algorithm, wanted):
+            sys.exit(f"[start.sh] {url} has the wrong hash. A newer release may be replacing it.")
+        download.replace(file)
 
 index_entry = tomllib.loads((release / "pack.toml").read_text(encoding="utf-8"))["index"]
 fetch_file(index_entry["file"], index_entry["hash-format"], index_entry["hash"])

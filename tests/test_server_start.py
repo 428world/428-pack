@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -53,11 +54,13 @@ class RecordingHandler(SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        self.server.requested.append(self.path)
-        super().do_GET()
-        after = self.server.after_request.pop(self.path, None)
-        if after:
-            after()
+        # One at a time, so that no request is served before after() has finished.
+        with self.server.lock:
+            self.server.requested.append(self.path)
+            super().do_GET()
+            after = self.server.after_request.pop(self.path, None)
+            if after:
+                after()
 
 
 class ServerStartTest(unittest.TestCase):
@@ -90,6 +93,7 @@ class ServerStartTest(unittest.TestCase):
 
         handler = functools.partial(RecordingHandler, directory=self.site)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.http.lock = threading.Lock()
         self.http.requested = []
         self.http.after_request = {}
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
@@ -281,6 +285,47 @@ class ServerStartTest(unittest.TestCase):
             self.install_fabric("26.4.1", "0.20.1")
             output = self.read_until(process, "server started")
             self.assertNotIn("console:", output)
+
+    def test_reads_console_lines_that_arrive_in_parts_while_it_waits(self):
+        self.release(minecraft="26.4.1", alpha="1")
+        with self.waiting() as process:
+            for part in ("say do not ", "stop\nst"):
+                process.stdin.write(part)
+                process.stdin.flush()
+                # Longer than one look at the console, so the next part arrives in another one.
+                time.sleep(3.5)
+                self.assertIsNone(process.poll())
+            process.stdin.write("op\n")
+            process.stdin.flush()
+            self.assertIn("Stopped waiting", process.stdout.read())
+            self.assertEqual(process.wait(), 0)
+
+    def test_starts_when_a_release_during_the_wait_needs_the_installed_versions_again(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        self.release(minecraft="26.4.1", alpha="2")
+        with self.waiting() as process:
+            self.release(alpha="3")
+            self.read_until(process, "server started")
+            self.assertEqual(self.installed(), ["alpha-3.jar"])
+
+    def test_does_not_write_release_files_outside_the_release_folder(self):
+        outside = self.server / "world.txt"
+        for path in ("../../world.txt", str(outside)):
+            with self.subTest(path=path):
+                outside.write_text("world")
+                self.release(alpha="1")
+                served = self.site / ("world.txt" if path.startswith("..") else path.lstrip("/"))
+                served.parent.mkdir(parents=True, exist_ok=True)
+                served.write_text("replaced")
+                index = (self.site / "index.toml").read_text()
+                changed = f'{index}[[files]]\nfile = "{path}"\nhash = "{sha256("replaced")}"\n'
+                (self.site / "index.toml").write_text(changed)
+                pack = (self.site / "pack.toml").read_text()
+                (self.site / "pack.toml").write_text(pack.replace(sha256(index), sha256(changed)))
+                self.assert_not_started(self.start(), "outside the release folder")
+                self.assertEqual(outside.read_text(), "world")
+                self.assertEqual(self.installed(), [])
 
     def test_does_not_install_a_release_that_replaces_the_one_it_checked(self):
         for path in ("/pack.toml", "/index.toml"):
