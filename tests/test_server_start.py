@@ -55,6 +55,9 @@ class RecordingHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         self.server.requested.append(self.path)
         super().do_GET()
+        after = self.server.after_request.pop(self.path, None)
+        if after:
+            after()
 
 
 class ServerStartTest(unittest.TestCase):
@@ -88,6 +91,7 @@ class ServerStartTest(unittest.TestCase):
         handler = functools.partial(RecordingHandler, directory=self.site)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.http.requested = []
+        self.http.after_request = {}
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
@@ -220,7 +224,7 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertIn("/alpha-1.jar", self.http.requested)
         self.assert_started(self.start())
-        self.assertEqual(set(self.http.requested), {"/pack.toml"})
+        self.assertEqual(self.http.requested, ["/pack.toml"])
 
     def assert_not_started(self, result, *messages):
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -277,6 +281,20 @@ class ServerStartTest(unittest.TestCase):
             self.install_fabric("26.4.1", "0.20.1")
             output = self.read_until(process, "server started")
             self.assertNotIn("console:", output)
+
+    def test_does_not_install_a_release_that_replaces_the_one_it_checked(self):
+        for path in ("/pack.toml", "/index.toml"):
+            with self.subTest(replaced_after=path):
+                self.release(alpha="1", beta="1")
+                self.assert_started(self.start())
+                self.release(alpha="2")
+                self.http.after_request[path] = lambda: self.release(minecraft="26.4.1", alpha="3")
+                self.assert_not_started(
+                    self.start(), "could not download the release", "set SKIP_PACK_UPDATE=1"
+                )
+                self.assertEqual(self.installed(), ["alpha-1.jar", "beta-1.jar"])
+                with self.waiting():
+                    self.assertEqual(self.installed(), ["alpha-1.jar", "beta-1.jar"])
 
     def test_stops_from_the_console_while_it_waits(self):
         self.release(minecraft="26.4.1", alpha="1")

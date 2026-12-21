@@ -19,6 +19,8 @@ github=https://github.com/packwiz
 mods_before=$tools/mods-before
 # The pack's mods before an install, until those that left the pack are deleted.
 pack_mods_before=$tools/pack-mods-before
+# The release to install: its pack.toml, its index and the files in the index.
+release=$tools/release
 
 say() {
     echo "[start.sh] $*"
@@ -101,7 +103,7 @@ needed_versions() {
     python3 -I -c '
 import sys, tomllib
 versions = tomllib.load(open(sys.argv[1], "rb"))["versions"]
-print(versions["minecraft"], versions["fabric"])' "$tools/pack.toml"
+print(versions["minecraft"], versions["fabric"])' "$release/pack.toml"
 }
 
 # Prints the Minecraft and loader versions that the server starts with. The loader version is from
@@ -157,7 +159,8 @@ wait_for_other_versions() {
 # Returns only when the server has the versions that the pack needs. Mods made for other versions
 # could stop the server from starting, or run on the wrong ones.
 require_versions() {
-    curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$tools/pack.toml" "$PACK_URL" ||
+    mkdir -p "$release"
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$release/pack.toml" "$PACK_URL" ||
         stop "could not install the pack: could not download $PACK_URL"
     needed=$(needed_versions) || stop "could not read the Minecraft and loader versions in $PACK_URL"
     installed=$(installed_versions) ||
@@ -177,6 +180,40 @@ require_versions() {
     require_versions
 }
 
+# Downloads the other files of the release whose pack.toml was checked, except those that are already
+# there. Fails if a hash is wrong, which happens if a newer release has replaced the files.
+download_release() {
+    python3 -I -c '
+import concurrent.futures, hashlib, pathlib, subprocess, sys, tomllib, urllib.parse
+site = sys.argv[1].rpartition("/")[0]
+release = pathlib.Path(sys.argv[2])
+
+def fetch(path, algorithm, wanted):
+    file = release / path
+    if file.is_file() and hashlib.new(algorithm, file.read_bytes()).hexdigest() == wanted:
+        return
+    file.parent.mkdir(parents=True, exist_ok=True)
+    url = f"{site}/{urllib.parse.quote(path)}"
+    options = "-fsSL --retry 3 --connect-timeout 10 --max-time 60".split()
+    if subprocess.run(["curl", *options, "-o", file, url]).returncode:
+        sys.exit(f"[start.sh] Could not download {url}")
+    if hashlib.new(algorithm, file.read_bytes()).hexdigest() != wanted:
+        sys.exit(f"[start.sh] {url} has the wrong hash. A newer release may be replacing it.")
+
+index = tomllib.loads((release / "pack.toml").read_text(encoding="utf-8"))["index"]
+fetch(index["file"], index["hash-format"], index["hash"])
+files = tomllib.loads((release / index["file"]).read_text(encoding="utf-8"))
+with concurrent.futures.ThreadPoolExecutor(8) as pool:
+    for _ in pool.map(
+        lambda file: fetch(
+            file["file"], file.get("hash-format") or files["hash-format"], file["hash"]
+        ),
+        files.get("files", []),
+    ):
+        pass' \
+        "$PACK_URL" "$release"
+}
+
 install_pack() {
     [ -n "${PACK_URL:-}" ] || stop "PACK_URL is not set"
     # Keep these the same as in scripts/tools.py.
@@ -185,16 +222,18 @@ install_pack() {
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
     require_versions
+    download_release || stop "could not download the release from $PACK_URL"
     say "Installing the pack from $PACK_URL"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
     # Add to the list from an earlier failure, which can hold mods that packwiz.json has forgotten.
     pack_mods >>"$pack_mods_before"
     sort -u -o "$pack_mods_before" "$pack_mods_before"
+    # It gets the downloaded release, not PACK_URL, which can have a newer release by now.
     # The installer must not read the console commands meant for the server.
     java -jar "$tools/packwiz-installer-bootstrap.jar" \
         --bootstrap-no-update --bootstrap-main-jar "$tools/packwiz-installer.jar" \
-        --no-gui --side server "$PACK_URL" </dev/null ||
+        --no-gui --side server "$release/pack.toml" </dev/null ||
         stop "could not install the pack. The reason is in the lines above."
     # The installer only warns when it cannot delete a mod that left the pack, and then forgets it.
     leftover_mods | while IFS= read -r file; do
