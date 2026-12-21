@@ -314,7 +314,7 @@ The workflow on `main` is what limits releases to admins. Before you give write 
 
 ## Running SMP and CMP
 
-SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script installs the latest release of the SMP or CMP pack, then starts Fabric. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods.
+SMP and CMP run in the Docker image `mcdreforged/mcdreforged-temurin:2.16.3-jdk25-extra`. MCDReforged runs [`server/start.sh`](server/start.sh) each time it starts the Minecraft server. The script checks that the server has the Minecraft and loader versions that the latest release of the SMP or CMP pack needs, installs that release, then starts Fabric. It adds missing mods, updates changed ones and deletes mods that the pack no longer has. If nothing changed, it downloads no mods.
 
 > [!WARNING]
 > Any start of SMP or CMP can change its mods, including a restart after a crash or a reboot. Make automatic backups of the world, the `mods` folder and `packwiz.json`, for example with an MCDReforged backup plugin, and keep copies on another disk. `packwiz.json` records what is installed, so back it up together with `mods`.
@@ -366,7 +366,11 @@ java -jar fabric-installer-1.1.2.jar server -mcversion 26.4 -loader 0.20.1 -down
 
 This creates `fabric-server-launch.jar`, which the start script runs, and `server.jar`. It does not touch the world or the mods.
 
-**When a release changes the Minecraft or loader version, do this by hand before you restart SMP or CMP.** The release notes flag such a release. For each of the two, stop it, back up the world, run the installer with the new versions, then start it. Until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start): any restart without it, even after a crash, would install mods made for the new versions.
+**When a release changes the Minecraft or loader version, do this by hand before you restart SMP or CMP.** The release notes flag such a release. For each of the two, stop it, back up the world, run the installer with the new versions, then start it.
+
+Until you do, any restart, even after a crash, stops before it changes any mods. The console shows the versions that the pack needs, the installed ones and the installer command. To keep SMP or CMP running on the old versions until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start). Remove it once the new versions are installed.
+
+The versions must match exactly, so do not install new ones before the release that needs them.
 
 ### Supply the Velocity forwarding secret
 
@@ -379,15 +383,15 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If SMP or CMP does not start
 
-If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
+If the pack cannot be installed, or needs other Minecraft or loader versions than the installed ones, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the cause is fixed.
 
-To start with the mods that are already installed, for example during a GitHub outage, add this to `environment` in `config.yml`, then start the container:
+To start with the mods that are already installed, for example during a GitHub outage or until you [change the Minecraft version](#install-the-fabric-server), add this to `environment` in `config.yml`, then start the container:
 
 ```yaml
   SKIP_PACK_UPDATE: "1"
 ```
 
-Remove the setting after the outage, or SMP or CMP never installs a release again.
+Remove the setting afterwards, or SMP or CMP never installs a release again.
 
 The script refuses this setting if there is no installed pack to start with. If the first install fails, fix the cause and start again.
 

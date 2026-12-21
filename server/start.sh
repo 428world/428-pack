@@ -6,7 +6,8 @@
 #   PACK_URL          URL of the server's pack.toml. Required.
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
 #   SERVER_JAR        JAR that starts the Fabric server. Default: fabric-server-launch.jar
-#   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed.
+#   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed, whatever
+#                     Minecraft and loader versions the latest release needs.
 #                     Refused if there is no installed pack, or while a failed install
 #                     has changed only some of the mods.
 set -eu
@@ -88,6 +89,43 @@ leftover_mods() {
     done
 }
 
+# Prints the Minecraft and loader versions that the pack needs.
+needed_versions() {
+    python3 -I -c '
+import sys, tomllib
+versions = tomllib.load(open(sys.argv[1], "rb"))["versions"]
+print(versions["minecraft"], versions["fabric"])' "$tools/pack.toml"
+}
+
+# Prints the Minecraft and loader versions that the server starts with. The loader version is from
+# the classpath, because the libraries folder can also hold loaders from before an upgrade.
+installed_versions() {
+    python3 -I -c '
+import json, re, sys, zipfile
+minecraft = json.loads(zipfile.ZipFile("server.jar").read("version.json"))["id"]
+manifest = zipfile.ZipFile(sys.argv[1]).read("META-INF/MANIFEST.MF").decode()
+# A manifest wraps long lines: the next line continues after a space.
+classpath = re.sub(r"\r?\n ", "", manifest)
+print(minecraft, re.search(r"/fabric-loader/([^/]+)/", classpath)[1])' \
+        "${SERVER_JAR:-fabric-server-launch.jar}"
+}
+
+# Mods made for other versions could stop the server from starting, or run on the wrong ones.
+check_versions() {
+    curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$tools/pack.toml" "$PACK_URL" ||
+        stop "could not install the pack: could not download $PACK_URL"
+    needed=$(needed_versions) || stop "could not read the Minecraft and loader versions in $PACK_URL"
+    installed=$(installed_versions) ||
+        stop "could not read the installed Minecraft and loader versions from server.jar and" \
+            "${SERVER_JAR:-fabric-server-launch.jar}. Install the Fabric server as the README explains."
+    [ "$needed" != "$installed" ] || return 0
+    say "The pack needs Minecraft ${needed% *} and Fabric loader ${needed#* }."
+    say "Installed: Minecraft ${installed% *} and Fabric loader ${installed#* }."
+    say "Back up the world, then run this in the server folder. The README explains how:"
+    say "  java -jar fabric-installer-1.1.2.jar server -mcversion ${needed% *} -loader ${needed#* } -downloadMinecraft"
+    stop "the pack needs other Minecraft or loader versions. No mods were changed."
+}
+
 install_pack() {
     [ -n "${PACK_URL:-}" ] || stop "PACK_URL is not set"
     # Keep these the same as in scripts/tools.py.
@@ -95,6 +133,7 @@ install_pack() {
         c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
+    check_versions
     say "Installing the pack from $PACK_URL"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"

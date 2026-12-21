@@ -1,11 +1,13 @@
 """Runs server/start.sh with the real packwiz-installer, against a small pack served locally.
 
 Only the Minecraft server is replaced, by a script that echoes its console until "stop".
-Downloads by curl always fail, so the script must accept the tools that the check has pinned.
+Downloads by curl from anywhere else fail, so the script must accept the tools that the check has
+pinned.
 """
 
 import functools
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +15,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -35,6 +38,9 @@ esac
 exec "{java}" "$@"
 """
 CURL = """#!/bin/sh
+case " $* " in
+*" http://127.0.0.1:"*) exec "{curl}" "$@" ;;
+esac
 echo "curl: no network in tests" >&2
 exit 6
 """
@@ -70,7 +76,8 @@ class ServerStartTest(unittest.TestCase):
         for path in (self.site, self.server, self.bin):
             path.mkdir()
         self.write_command("java", JAVA.format(java=shutil.which("java")))
-        self.write_command("curl", CURL)
+        self.write_command("curl", CURL.format(curl=shutil.which("curl")))
+        self.install_fabric("26.4", "0.20.1")
         for tool in (tools.INSTALLER, tools.BOOTSTRAP):
             jar = tools.download(tool)
             (self.server / ".packwiz").mkdir(exist_ok=True)
@@ -89,8 +96,23 @@ class ServerStartTest(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o755)
 
-    def release(self, **mods):
-        """Serve a pack with these mods, given as name=contents."""
+    def install_fabric(self, minecraft, loader, launcher="fabric-server-launch.jar"):
+        """Write the parts of fabric-installer's JARs that hold the versions."""
+        with zipfile.ZipFile(self.server / "server.jar", "w") as jar:
+            jar.writestr("version.json", json.dumps({"id": minecraft}))
+        classpath = (
+            "Class-Path: libraries/net/fabricmc/sponge-mixin/0.17.5/sponge-mixin-0.17.5.jar "
+            f"libraries/net/fabricmc/fabric-loader/{loader}/fabric-loader-{loader}.jar"
+        )
+        # Java wraps manifest lines at 72 bytes, which can split the version.
+        lines = [classpath[:72], *(classpath[i : i + 71] for i in range(72, len(classpath), 71))]
+        with zipfile.ZipFile(self.server / launcher, "w") as jar:
+            jar.writestr(
+                "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\n" + "\r\n ".join(lines) + "\r\n"
+            )
+
+    def release(self, minecraft="26.4", loader="0.20.1", **mods):
+        """Serve a pack for these versions with these mods, given as name=contents."""
         shutil.rmtree(self.site)
         (self.site / "mods").mkdir(parents=True)
         index = 'hash-format = "sha256"\n'
@@ -110,7 +132,7 @@ class ServerStartTest(unittest.TestCase):
         (self.site / "pack.toml").write_text(
             'name = "Test"\nversion = "1.0.0"\npack-format = "packwiz:1.1.0"\n'
             f'[index]\nfile = "index.toml"\nhash-format = "sha256"\nhash = "{sha256(index)}"\n'
-            '[versions]\nminecraft = "26.4"\n'
+            f'[versions]\nfabric = "{loader}"\nminecraft = "{minecraft}"\n'
         )
 
     def start(self, console="stop\n", **settings):
@@ -164,7 +186,7 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertIn("/alpha-1.jar", self.http.requested)
         self.assert_started(self.start())
-        self.assertEqual(self.http.requested, ["/pack.toml"])
+        self.assertEqual(set(self.http.requested), {"/pack.toml"})
 
     def assert_not_started(self, result, *messages):
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -182,6 +204,37 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
         self.assertEqual(self.http.requested, [])
         self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def test_does_not_change_mods_until_the_versions_of_the_pack_are_installed(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        for minecraft, loader in (("26.4.1", "0.20.1"), ("26.4", "0.21.0")):
+            with self.subTest(minecraft=minecraft, loader=loader):
+                self.install_fabric("26.4", "0.20.1")
+                self.release(minecraft=minecraft, loader=loader, alpha=minecraft + loader)
+                before = self.installed()
+                self.assert_not_started(
+                    self.start(),
+                    f"needs Minecraft {minecraft} and Fabric loader {loader}.",
+                    "Installed: Minecraft 26.4 and Fabric loader 0.20.1.",
+                    f"-mcversion {minecraft} -loader {loader} ",
+                    "set SKIP_PACK_UPDATE=1",
+                )
+                self.assertEqual(self.installed(), before)
+                self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+                self.assertEqual(self.installed(), before)
+                self.install_fabric(minecraft, loader)
+                self.assert_started(self.start())
+                self.assertEqual(self.installed(), [f"alpha-{minecraft}{loader}.jar"])
+
+    def test_does_not_start_when_the_installed_versions_are_unreadable(self):
+        self.release(alpha="1")
+        for name in ("server.jar", "fabric-server-launch.jar"):
+            with self.subTest(name=name):
+                self.install_fabric("26.4", "0.20.1")
+                (self.server / name).unlink()
+                self.assert_not_started(self.start(), "could not read the installed", name)
+                self.assertEqual(self.installed(), [])
 
     def test_does_not_start_after_a_failed_mod_download_and_completes_it_next_time(self):
         self.release(alpha="1", beta="1")
@@ -338,6 +391,8 @@ class ServerStartTest(unittest.TestCase):
         self.write_command(
             "java", JAVA.format(java=shutil.which("java")).replace("fabric-server-launch", "other")
         )
+        (self.server / "fabric-server-launch.jar").unlink()
+        self.install_fabric("26.4", "0.20.1", launcher="other.jar")
         result = self.start(JAVA_OPTIONS="-Xms1G -Xmx2G", SERVER_JAR="other.jar")
         self.assert_started(result)
         self.assertIn("server started: -Xms1G -Xmx2G -jar other.jar nogui", result.stdout)
