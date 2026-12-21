@@ -10,4 +10,4 @@ hash = "26a5feb2815d9811d98d147bc1650b555d53bccc3af888972aba70d3c64a41f7"
 
 [versions]
 fabric = "0.20.1"
-minecraft = "26.4"
+minecraft = "26.4.1"
