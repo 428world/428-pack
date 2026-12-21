@@ -127,7 +127,7 @@ print(minecraft, loader)' \
 
 # Waits a few seconds, and succeeds if the console sent "stop". It discards all other input, because
 # it was not meant for the server that starts later. A line can arrive in parts: $1 is the start of an
-# unfinished one, and this prints the start of the next (at most 100 bytes, enough to tell it from "stop").
+# unfinished one, and this prints the start of the next. 100 bytes are enough to tell it from "stop".
 console_stops() {
     python3 -I -c '
 import os, select, sys, time
@@ -146,11 +146,11 @@ sys.stdout.buffer.write(unfinished)
 sys.exit(1)' "$1"
 }
 
-# Succeeds if the pack no longer needs the versions in $1. A failed download is not a reason to stop
-# waiting, so it is ignored.
+# Downloads pack.toml again, and succeeds if the pack no longer needs the versions in $1. Fails quietly
+# if the download fails, so that the script keeps waiting.
 pack_needs_other_versions() {
     curl -fsSL --connect-timeout 5 --max-time 10 -o "$release/pack.toml" "$PACK_URL" 2>/dev/null &&
-        latest=$(needed_versions 2>/dev/null) && [ "$latest" != "$1" ]
+        needed_now=$(needed_versions 2>/dev/null) && [ "$needed_now" != "$1" ]
 }
 
 # Waits until the installed versions are no longer those in $1, or the pack no longer needs those in
