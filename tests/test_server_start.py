@@ -5,6 +5,7 @@ Downloads by curl from anywhere else fail, so the script must accept the tools t
 pinned.
 """
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -37,6 +38,7 @@ case " $* " in
 esac
 exec "{java}" "$@"
 """
+START = ["sh", str(ROOT / "server" / "start.sh")]
 CURL = """#!/bin/sh
 case " $* " in
 *" http://127.0.0.1:"*) exec "{curl}" "$@" ;;
@@ -135,25 +137,57 @@ class ServerStartTest(unittest.TestCase):
             f'[versions]\nfabric = "{loader}"\nminecraft = "{minecraft}"\n'
         )
 
-    def start(self, console="stop\n", **settings):
-        self.http.requested.clear()
-        environment = {
+    def environment(self, **settings):
+        return {
             # Settings of whoever runs the tests must not reach the script.
             **{name: value for name, value in os.environ.items() if name not in SETTINGS},
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "PACK_URL": f"{self.url}/pack.toml",
             **settings,
         }
+
+    def start(self, console="stop\n", **settings):
+        self.http.requested.clear()
         return subprocess.run(
-            ["sh", str(ROOT / "server" / "start.sh")],
+            START,
             cwd=self.server,
-            env=environment,
+            env=self.environment(**settings),
             input=console,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             timeout=120,
         )
+
+    @contextlib.contextmanager
+    def waiting(self):
+        """Start the script, and yield it once it waits for other versions to be installed."""
+        with subprocess.Popen(
+            START,
+            cwd=self.server,
+            env=self.environment(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as process:
+            # Without this, a script that never waits or never ends would hang the tests.
+            timer = threading.Timer(60, process.kill)
+            timer.start()
+            try:
+                self.read_until(process, "Waiting")
+                yield process
+            finally:
+                timer.cancel()
+                process.kill()
+
+    def read_until(self, process, text):
+        output = ""
+        for line in process.stdout:
+            output += line
+            if text in line:
+                return output
+        self.fail(f"the script ended without {text!r}:\n{output}")
 
     def installed(self):
         return sorted(path.name for path in (self.server / "mods").glob("*"))
@@ -205,27 +239,52 @@ class ServerStartTest(unittest.TestCase):
         self.assertEqual(self.http.requested, [])
         self.assertEqual(self.installed(), ["alpha-1.jar"])
 
-    def test_does_not_change_mods_until_the_versions_of_the_pack_are_installed(self):
-        self.release(alpha="1")
-        self.assert_started(self.start())
+    def test_waits_for_the_versions_of_the_pack_and_then_updates_and_starts(self):
         for minecraft, loader in (("26.4.1", "0.20.1"), ("26.4", "0.21.0")):
             with self.subTest(minecraft=minecraft, loader=loader):
                 self.install_fabric("26.4", "0.20.1")
-                self.release(minecraft=minecraft, loader=loader, alpha=minecraft + loader)
-                before = self.installed()
-                self.assert_not_started(
-                    self.start(),
-                    f"needs Minecraft {minecraft} and Fabric loader {loader}.",
-                    "Installed: Minecraft 26.4 and Fabric loader 0.20.1.",
-                    f"-mcversion {minecraft} -loader {loader} ",
-                    "set SKIP_PACK_UPDATE=1",
-                )
-                self.assertEqual(self.installed(), before)
-                self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
-                self.assertEqual(self.installed(), before)
-                self.install_fabric(minecraft, loader)
+                self.release(alpha="1")
                 self.assert_started(self.start())
-                self.assertEqual(self.installed(), [f"alpha-{minecraft}{loader}.jar"])
+                self.release(minecraft=minecraft, loader=loader, alpha="2")
+                with self.waiting() as process:
+                    self.assertEqual(self.installed(), ["alpha-1.jar"])
+                    self.install_fabric(minecraft, loader)
+                    self.read_until(process, "server started")
+                    self.assertEqual(self.installed(), ["alpha-2.jar"])
+
+    def test_waits_again_if_a_release_during_the_wait_needs_other_versions(self):
+        self.release(minecraft="26.4.1", alpha="1")
+        with self.waiting() as process:
+            self.release(minecraft="26.4.2", alpha="2")
+            self.install_fabric("26.4.1", "0.20.1")
+            output = self.read_until(process, "Waiting")
+            self.assertIn("needs Minecraft 26.4.2 and", output)
+            self.assertEqual(self.installed(), [])
+
+    def test_stops_from_the_console_while_it_waits(self):
+        self.release(minecraft="26.4.1", alpha="1")
+        with self.waiting() as process:
+            process.stdin.write("list\nstop\n")
+            process.stdin.flush()
+            output = process.stdout.read()
+            self.assertEqual(process.wait(), 0, output)
+            self.assertNotIn("server started", output)
+
+    def test_explains_other_versions_and_can_start_with_the_old_ones(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        self.release(minecraft="26.4.1", loader="0.21.0", alpha="2")
+        result = self.start()
+        self.assertNotIn("server started", result.stdout)
+        for message in (
+            "needs Minecraft 26.4.1 and Fabric loader 0.21.0.",
+            "Installed: Minecraft 26.4 and Fabric loader 0.20.1.",
+            "-mcversion 26.4.1 -loader 0.21.0 ",
+            "set SKIP_PACK_UPDATE=1",
+        ):
+            self.assertIn(message, result.stdout)
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
 
     def test_does_not_start_when_the_installed_versions_are_unreadable(self):
         self.release(alpha="1")

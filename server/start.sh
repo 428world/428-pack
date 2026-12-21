@@ -25,6 +25,12 @@ say() {
 
 stop() {
     say "Server not started: $*"
+    explain_other_start
+    exit 1
+}
+
+# Says whether the server can start without an install, and how.
+explain_other_start() {
     if half_installed; then
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
@@ -35,7 +41,6 @@ stop() {
         rm -f "$mods_before"
         say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
     fi
-    exit 1
 }
 
 # -L: a mod can be a symlink, and so can the mods folder.
@@ -110,6 +115,39 @@ print(minecraft, re.search(r"/fabric-loader/([^/]+)/", classpath)[1])' \
         "${SERVER_JAR:-fabric-server-launch.jar}"
 }
 
+# Waits a few seconds, and succeeds if the console sent "stop". It discards all other input, because
+# it was not meant for the server that starts later.
+console_stops() {
+    python3 -I -c '
+import os, select, sys, time
+end = time.monotonic() + 3
+while (left := end - time.monotonic()) > 0:
+    if select.select([0], [], [], left)[0]:
+        text = os.read(0, 65536)
+        if b"stop" in text.split():
+            sys.exit(0)
+        if not text:  # The console is closed.
+            time.sleep(left)
+sys.exit(1)'
+}
+
+# Waits until the server has the versions in $1. It must match twice in a row, because
+# fabric-installer replaces the JARs one after the other.
+wait_for_versions() {
+    matches=0
+    while [ "$matches" -lt 2 ]; do
+        if console_stops; then
+            say "Stopped waiting"
+            exit 0
+        fi
+        if [ "$(installed_versions 2>/dev/null)" = "$1" ]; then
+            matches=$((matches + 1))
+        else
+            matches=0
+        fi
+    done
+}
+
 # Mods made for other versions could stop the server from starting, or run on the wrong ones.
 check_versions() {
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$tools/pack.toml" "$PACK_URL" ||
@@ -123,7 +161,12 @@ check_versions() {
     say "Installed: Minecraft ${installed% *} and Fabric loader ${installed#* }."
     say "Back up the world, then run this in the server folder. The README explains how:"
     say "  java -jar fabric-installer-1.1.2.jar server -mcversion ${needed% *} -loader ${needed#* } -downloadMinecraft"
-    stop "the pack needs other Minecraft or loader versions. No mods were changed."
+    explain_other_start
+    # Exiting would make Docker restart the container again and again.
+    say "Server not started, and no mods were changed. Waiting for those versions, then it starts by itself."
+    wait_for_versions "$needed"
+    # A newer release can be out by now.
+    check_versions
 }
 
 install_pack() {

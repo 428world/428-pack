@@ -366,9 +366,15 @@ java -jar fabric-installer-1.1.2.jar server -mcversion 26.4 -loader 0.20.1 -down
 
 This creates `fabric-server-launch.jar`, which the start script runs, and `server.jar`. It does not touch the world or the mods.
 
-**When a release changes the Minecraft or loader version, do this by hand before you restart SMP or CMP.** The release notes flag such a release. For each of the two, stop it, back up the world, run the installer with the new versions, then start it.
+**When a release changes the Minecraft or loader version, somebody has to install it by hand.** The release notes flag such a release. Do this for SMP and for CMP:
 
-Until you do, any restart, even after a crash, stops before it changes any mods. The console shows the versions that the pack needs, the installed ones and the installer command. To keep SMP or CMP running on the old versions until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start). Remove it once the new versions are installed.
+1. Restart it after the release. The script sees that the versions differ, so it does not start Minecraft or change any mods. The console shows both versions and the installer command, and the script waits. The container stays up.
+2. **Back up the world.** Minecraft starts as soon as the new versions are installed, and the world may not open in the old version again.
+3. Run the installer with the new versions, in the server folder. From outside the container, use `docker exec -it -w /mcdr/server <container> sh` to open a shell there.
+
+The script then installs the mods and starts Minecraft by itself, within a few seconds. To stop waiting instead, enter `!!MCDR server stop` in the MCDReforged console.
+
+A crash or a reboot after the release also makes SMP or CMP wait, and the container still shows as running. To keep it on the old versions until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) before the release. Remove it before step 1.
 
 The versions must match exactly, so do not install new ones before the release that needs them.
 
@@ -383,7 +389,9 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If SMP or CMP does not start
 
-If the pack cannot be installed, or needs other Minecraft or loader versions than the installed ones, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the cause is fixed.
+If the console says `Waiting for those versions`, [install them](#install-the-fabric-server).
+
+If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
 To start with the mods that are already installed, for example during a GitHub outage or until you [change the Minecraft version](#install-the-fabric-server), add this to `environment` in `config.yml`, then start the container:
 
