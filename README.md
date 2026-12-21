@@ -401,12 +401,12 @@ To start with the mods that are already installed, for example during a GitHub o
 
 Remove the setting afterwards, or SMP or CMP never installs a release again.
 
-The script refuses this setting if there is no installed pack to start with. If the first install fails, fix the cause and start again.
+With this setting, the script does not compare versions: if you already installed another Minecraft or loader version, [install the old one](#install-the-fabric-server) again first. The script refuses this setting if there is no installed pack to start with. If the first install fails, fix the cause and start again.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 
 - Remove `SKIP_PACK_UPDATE` and start again, so that the install can finish. It only downloads what is missing. If the console says `Waiting for those versions`, [install them](#install-the-fabric-server) first.
-- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then start with `SKIP_PACK_UPDATE`. If you changed the Minecraft or loader version after that backup, also run the installer with the old versions and restore the world from the same backup before you start.
+- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then start with `SKIP_PACK_UPDATE`. If you installed another Minecraft or loader version after that backup, [install the old one](#install-the-fabric-server) again first. If Minecraft has already started with the new version, also restore the world from that backup.
 
 The script compares the mods with a list it made before the failed install, in `.packwiz/mods-before`. If you restored an older backup or changed the mods yourself, they do not match that list. Delete the file only if you are sure that the mods belong together.
 

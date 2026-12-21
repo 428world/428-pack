@@ -157,7 +157,8 @@ wait_for_other_versions() {
 }
 
 # Returns only when the server has the versions that the pack needs. Mods made for other versions
-# could stop the server from starting, or run on the wrong ones.
+# could stop the server from starting, or run on the wrong ones. Leaves the pack.toml that it checked
+# in $release.
 require_versions() {
     mkdir -p "$release"
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$release/pack.toml" "$PACK_URL" ||
@@ -188,27 +189,30 @@ import concurrent.futures, hashlib, pathlib, subprocess, sys, tomllib, urllib.pa
 site = sys.argv[1].rpartition("/")[0]
 release = pathlib.Path(sys.argv[2])
 
-def fetch(path, algorithm, wanted):
+def has_hash(file, algorithm, wanted):
+    return file.is_file() and hashlib.new(algorithm, file.read_bytes()).hexdigest() == wanted
+
+def fetch_file(path, algorithm, wanted):
     file = release / path
-    if file.is_file() and hashlib.new(algorithm, file.read_bytes()).hexdigest() == wanted:
+    if has_hash(file, algorithm, wanted):
         return
     file.parent.mkdir(parents=True, exist_ok=True)
     url = f"{site}/{urllib.parse.quote(path)}"
     options = "-fsSL --retry 3 --connect-timeout 10 --max-time 60".split()
     if subprocess.run(["curl", *options, "-o", file, url]).returncode:
         sys.exit(f"[start.sh] Could not download {url}")
-    if hashlib.new(algorithm, file.read_bytes()).hexdigest() != wanted:
+    if not has_hash(file, algorithm, wanted):
         sys.exit(f"[start.sh] {url} has the wrong hash. A newer release may be replacing it.")
 
-index = tomllib.loads((release / "pack.toml").read_text(encoding="utf-8"))["index"]
-fetch(index["file"], index["hash-format"], index["hash"])
-files = tomllib.loads((release / index["file"]).read_text(encoding="utf-8"))
+index_entry = tomllib.loads((release / "pack.toml").read_text(encoding="utf-8"))["index"]
+fetch_file(index_entry["file"], index_entry["hash-format"], index_entry["hash"])
+index = tomllib.loads((release / index_entry["file"]).read_text(encoding="utf-8"))
 with concurrent.futures.ThreadPoolExecutor(8) as pool:
     for _ in pool.map(
-        lambda file: fetch(
-            file["file"], file.get("hash-format") or files["hash-format"], file["hash"]
+        lambda entry: fetch_file(
+            entry["file"], entry.get("hash-format") or index["hash-format"], entry["hash"]
         ),
-        files.get("files", []),
+        index.get("files", []),
     ):
         pass' \
         "$PACK_URL" "$release"
