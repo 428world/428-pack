@@ -261,6 +261,23 @@ class ServerStartTest(unittest.TestCase):
             self.assertIn("needs Minecraft 26.4.2 and", output)
             self.assertEqual(self.installed(), [])
 
+    def test_starts_when_a_release_during_the_wait_needs_the_versions_that_get_installed(self):
+        self.release(minecraft="26.4.1", alpha="1")
+        with self.waiting() as process:
+            self.release(minecraft="26.4.2", alpha="2")
+            self.install_fabric("26.4.2", "0.20.1")
+            self.read_until(process, "server started")
+            self.assertEqual(self.installed(), ["alpha-2.jar"])
+
+    def test_keeps_waiting_when_other_console_input_mentions_stop(self):
+        self.release(minecraft="26.4.1", alpha="1")
+        with self.waiting() as process:
+            process.stdin.write("say do not stop\n")
+            process.stdin.flush()
+            self.install_fabric("26.4.1", "0.20.1")
+            output = self.read_until(process, "server started")
+            self.assertNotIn("console:", output)
+
     def test_stops_from_the_console_while_it_waits(self):
         self.release(minecraft="26.4.1", alpha="1")
         with self.waiting() as process:
@@ -292,7 +309,7 @@ class ServerStartTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.install_fabric("26.4", "0.20.1")
                 (self.server / name).unlink()
-                self.assert_not_started(self.start(), "could not read the installed", name)
+                self.assert_not_started(self.start(), f"Could not read the version in {name}")
                 self.assertEqual(self.installed(), [])
 
     def test_does_not_start_after_a_failed_mod_download_and_completes_it_next_time(self):

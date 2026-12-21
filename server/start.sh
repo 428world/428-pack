@@ -13,6 +13,7 @@
 set -eu
 
 tools=.packwiz
+server_jar=${SERVER_JAR:-fabric-server-launch.jar}
 github=https://github.com/packwiz
 # The mods as they were before an install that has not succeeded yet.
 mods_before=$tools/mods-before
@@ -29,7 +30,8 @@ stop() {
     exit 1
 }
 
-# Says whether the server can start without an install, and how.
+# Says whether the server can start without an install, and how. Forgets the last install if it changed
+# no mods.
 explain_other_start() {
     if half_installed; then
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
@@ -107,12 +109,18 @@ print(versions["minecraft"], versions["fabric"])' "$tools/pack.toml"
 installed_versions() {
     python3 -I -c '
 import json, re, sys, zipfile
-minecraft = json.loads(zipfile.ZipFile("server.jar").read("version.json"))["id"]
-manifest = zipfile.ZipFile(sys.argv[1]).read("META-INF/MANIFEST.MF").decode()
-# A manifest wraps long lines: the next line continues after a space.
-classpath = re.sub(r"\r?\n ", "", manifest)
-print(minecraft, re.search(r"/fabric-loader/([^/]+)/", classpath)[1])' \
-        "${SERVER_JAR:-fabric-server-launch.jar}"
+jar = "server.jar"
+try:
+    minecraft = json.loads(zipfile.ZipFile(jar).read("version.json"))["id"]
+    jar = sys.argv[1]
+    manifest = zipfile.ZipFile(jar).read("META-INF/MANIFEST.MF").decode()
+    # A manifest wraps long lines: the next line continues after a space.
+    classpath = re.sub(r"\r?\n ", "", manifest)
+    loader = re.search(r"/fabric-loader/([^/]+)/", classpath)[1]
+except Exception as error:
+    sys.exit(f"[start.sh] Could not read the version in {jar}: {error!r}")
+print(minecraft, loader)' \
+        "$server_jar"
 }
 
 # Waits a few seconds, and succeeds if the console sent "stop". It discards all other input, because
@@ -124,49 +132,49 @@ end = time.monotonic() + 3
 while (left := end - time.monotonic()) > 0:
     if select.select([0], [], [], left)[0]:
         text = os.read(0, 65536)
-        if b"stop" in text.split():
+        if b"stop" in (line.strip() for line in text.splitlines()):
             sys.exit(0)
         if not text:  # The console is closed.
             time.sleep(left)
 sys.exit(1)'
 }
 
-# Waits until the server has the versions in $1. It must match twice in a row, because
-# fabric-installer replaces the JARs one after the other.
-wait_for_versions() {
-    matches=0
-    while [ "$matches" -lt 2 ]; do
+# Waits until the installed versions are no longer those in $1. They must be the same twice in a row,
+# because fabric-installer replaces the JARs one after the other.
+wait_for_other_versions() {
+    previous=$1
+    while :; do
         if console_stops; then
             say "Stopped waiting"
             exit 0
         fi
-        if [ "$(installed_versions 2>/dev/null)" = "$1" ]; then
-            matches=$((matches + 1))
-        else
-            matches=0
-        fi
+        current=$(installed_versions 2>/dev/null) || current=$1
+        [ "$current" = "$1" ] || [ "$current" != "$previous" ] || return 0
+        previous=$current
     done
 }
 
-# Mods made for other versions could stop the server from starting, or run on the wrong ones.
-check_versions() {
+# Returns only when the server has the versions that the pack needs. Mods made for other versions
+# could stop the server from starting, or run on the wrong ones.
+require_versions() {
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$tools/pack.toml" "$PACK_URL" ||
         stop "could not install the pack: could not download $PACK_URL"
     needed=$(needed_versions) || stop "could not read the Minecraft and loader versions in $PACK_URL"
     installed=$(installed_versions) ||
-        stop "could not read the installed Minecraft and loader versions from server.jar and" \
-            "${SERVER_JAR:-fabric-server-launch.jar}. Install the Fabric server as the README explains."
+        stop "could not read the installed versions. Install the Fabric server as the README explains."
     [ "$needed" != "$installed" ] || return 0
     say "The pack needs Minecraft ${needed% *} and Fabric loader ${needed#* }."
     say "Installed: Minecraft ${installed% *} and Fabric loader ${installed#* }."
+    # Keep the fabric-installer version the same as in the README.
     say "Back up the world, then run this in the server folder. The README explains how:"
     say "  java -jar fabric-installer-1.1.2.jar server -mcversion ${needed% *} -loader ${needed#* } -downloadMinecraft"
     explain_other_start
     # Exiting would make Docker restart the container again and again.
-    say "Server not started, and no mods were changed. Waiting for those versions, then it starts by itself."
-    wait_for_versions "$needed"
-    # A newer release can be out by now.
-    check_versions
+    say "Minecraft is not started yet, and no mods were changed. Waiting for those versions."
+    wait_for_other_versions "$installed"
+    say "The installed versions changed. Checking them."
+    # Read the pack again: a newer release can be out by now.
+    require_versions
 }
 
 install_pack() {
@@ -176,7 +184,7 @@ install_pack() {
         c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
-    check_versions
+    require_versions
     say "Installing the pack from $PACK_URL"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
@@ -208,4 +216,4 @@ fi
 
 # exec: the server replaces this script, so it gets the console and any signals directly.
 # shellcheck disable=SC2086 # JAVA_OPTIONS holds several options.
-exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} -jar "${SERVER_JAR:-fabric-server-launch.jar}" nogui
+exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} -jar "$server_jar" nogui
