@@ -230,6 +230,14 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertEqual(self.http.requested, ["/pack.toml"])
 
+    def test_accepts_a_pack_url_with_a_slash_in_its_query_or_fragment(self):
+        self.release(alpha="1")
+        for suffix in ("?path=a/b", "#a/b"):
+            with self.subTest(suffix=suffix):
+                shutil.rmtree(self.server / ".packwiz" / "release", ignore_errors=True)
+                self.assert_started(self.start(PACK_URL=f"{self.url}/pack.toml{suffix}"))
+                self.assertIn("/index.toml", self.http.requested)
+
     def assert_not_started(self, result, *messages):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("server started", result.stdout)

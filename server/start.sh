@@ -211,7 +211,8 @@ require_versions() {
 download_release() {
     python3 -I -c '
 import concurrent.futures, hashlib, pathlib, subprocess, sys, tempfile, tomllib, urllib.parse
-site = sys.argv[1].rpartition("/")[0]
+# The folder of pack.toml, without any query or fragment.
+site = urllib.parse.urljoin(sys.argv[1], ".").removesuffix("/")
 release = pathlib.Path(sys.argv[2]).resolve()
 
 def has_hash(file, algorithm, wanted):
