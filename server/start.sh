@@ -194,8 +194,9 @@ require_versions() {
     [ "$needed" != "$installed" ] || return 0
     say "The pack needs Minecraft ${needed% *} and Fabric loader ${needed#* }."
     say "Installed: Minecraft ${installed% *} and Fabric loader ${installed#* }."
+    say "Enter !!MCDR server stop, so that this script does not start Minecraft while you work. Back up the world."
+    say "Run this in the server folder, then enter !!MCDR server start. The README explains how:"
     # Keep the fabric-installer version the same as in the README.
-    say "Back up the world, then run this in the server folder. The README explains how:"
     say "  java -jar fabric-installer-1.1.2.jar server -mcversion ${needed% *} -loader ${needed#* } -downloadMinecraft"
     explain_other_start
     # Exiting would make Docker restart the container again and again.

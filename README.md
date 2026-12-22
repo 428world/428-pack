@@ -369,10 +369,14 @@ This creates `fabric-server-launch.jar`, which the start script runs, and `serve
 **When a release changes the Minecraft or loader version, somebody has to install it by hand.** The release notes flag such a release. Do this for SMP and for CMP:
 
 1. Restart it after the release. The script sees that the versions differ, so it does not start Minecraft or change any mods. The console shows both versions and the installer command, and the script waits. The container stays up.
-2. **Back up the world.** Minecraft starts as soon as the new versions are installed, and the world may not open in the old version again.
-3. Run the installer with the new versions, in the server folder. From outside the container, use `docker exec -it -w /mcdr/server <container> sh` to open a shell there.
+2. Enter `!!MCDR server stop` in the MCDReforged console, and check that it shows `Stopped waiting`. The container stays up. Do not skip this: a script that still waits can start Minecraft during the next steps, for example if somebody undoes the release.
+3. **Back up the world.** It may not open in the old version again.
+4. Run the installer with the new versions, in the server folder. From outside the container, use `docker exec -it -w /mcdr/server <container> sh` to open a shell there.
+5. When the installer has finished, enter `!!MCDR server start` in the MCDReforged console. The script installs the mods, then starts Minecraft.
 
-The script then installs the mods and starts Minecraft by itself, within a few seconds. To stop waiting instead, enter `!!MCDR server stop` in the MCDReforged console.
+To cancel before step 4, enter `!!MCDR server start` too. The script checks the versions again: it starts Minecraft if the release was undone, and otherwise waits again.
+
+If the container restarts before step 5, the script runs again. If it waits again, go back to step 2. If it starts Minecraft before you have run the installer, the release was undone, so do not run the installer.
 
 A crash or a reboot after the release also makes SMP or CMP wait, and the container still shows as running. To keep it on the old versions until you are ready, set [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) before the release. Remove it before step 1.
 
@@ -389,7 +393,7 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If SMP or CMP does not start
 
-If the console says `Waiting for those versions`, [install them](#install-the-fabric-server). If you [undo the release](#release) instead, SMP or CMP starts by itself within a minute after the [pack URL](#pack-urls) serves a release that needs the installed versions. Do not undo it while the installer runs, because Minecraft could then start with only some of the new files.
+If the console says `Waiting for those versions`, [install them](#install-the-fabric-server). If you [undo the release](#release) instead, SMP or CMP starts by itself within a minute after the [pack URL](#pack-urls) serves a release that needs the installed versions. If you entered `!!MCDR server stop`, it does not start by itself: enter `!!MCDR server start` once the pack URL serves that release.
 
 If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
