@@ -289,7 +289,7 @@ class ServerStartTest(unittest.TestCase):
     def test_reads_console_lines_that_arrive_in_parts_while_it_waits(self):
         self.release(minecraft="26.4.1", alpha="1")
         with self.waiting() as process:
-            for part in ("say do not ", "stop\nst"):
+            for part in ("say do not ", f"stop\nstop{' ' * 100}x", "\nst"):
                 process.stdin.write(part)
                 process.stdin.flush()
                 # Longer than one look at the console, so the next part arrives in another one.
@@ -309,6 +309,54 @@ class ServerStartTest(unittest.TestCase):
             self.read_until(process, "server started")
             self.assertEqual(self.installed(), ["alpha-3.jar"])
 
+    def test_waits_until_the_jars_are_replaced_when_the_release_is_undone_meanwhile(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        self.release(minecraft="26.4.1", alpha="2")
+
+        def replace_jars():
+            (self.server / "server.jar").unlink()
+            timer = threading.Timer(4, self.install_fabric, ("26.4.1", "0.20.1"))
+            timer.start()
+            self.addCleanup(timer.join)
+
+        with self.waiting() as process:
+            self.release(alpha="3")
+            self.http.after_request["/pack.toml"] = replace_jars
+            output = self.read_until(process, "Waiting")
+            self.assertIn("needs Minecraft 26.4 and", output)
+            self.assertIn("Installed: Minecraft 26.4.1 and", output)
+            self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def test_does_not_start_other_versions_that_get_installed_while_it_installs_the_mods(self):
+        self.release(alpha="1")
+        self.http.after_request["/alpha-1.jar"] = lambda: self.install_fabric("26.4.1", "0.20.1")
+        with self.waiting() as process:
+            self.install_fabric("26.4", "0.20.1")
+            self.read_until(process, "server started")
+            self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def add_to_index(self, path, contents):
+        """List a file with these contents in the index of the release."""
+        index = (self.site / "index.toml").read_text()
+        changed = f'{index}[[files]]\nfile = "{path}"\nhash = "{sha256(contents)}"\n'
+        (self.site / "index.toml").write_text(changed)
+        pack = (self.site / "pack.toml").read_text()
+        (self.site / "pack.toml").write_text(pack.replace(sha256(index), sha256(changed)))
+
+    def test_does_not_let_the_index_replace_the_pack_toml_that_it_checked(self):
+        for path in ("pack.toml", "mods/../pack.toml"):
+            with self.subTest(path=path):
+                self.release(minecraft="26.4.1", alpha="2")
+                other = (self.site / "pack.toml").read_text()
+                self.release(alpha="1")
+                self.add_to_index(path, other)
+                self.http.after_request["/pack.toml"] = functools.partial(
+                    (self.site / "pack.toml").write_text, other
+                )
+                self.assert_not_started(self.start(), "would replace pack.toml")
+                self.assertEqual(self.installed(), [])
+
     def test_does_not_write_release_files_outside_the_release_folder(self):
         outside = self.server / "world.txt"
         for path in ("../../world.txt", str(outside)):
@@ -318,11 +366,7 @@ class ServerStartTest(unittest.TestCase):
                 served = self.site / ("world.txt" if path.startswith("..") else path.lstrip("/"))
                 served.parent.mkdir(parents=True, exist_ok=True)
                 served.write_text("replaced")
-                index = (self.site / "index.toml").read_text()
-                changed = f'{index}[[files]]\nfile = "{path}"\nhash = "{sha256("replaced")}"\n'
-                (self.site / "index.toml").write_text(changed)
-                pack = (self.site / "pack.toml").read_text()
-                (self.site / "pack.toml").write_text(pack.replace(sha256(index), sha256(changed)))
+                self.add_to_index(path, "replaced")
                 self.assert_not_started(self.start(), "outside the release folder")
                 self.assertEqual(outside.read_text(), "world")
                 self.assertEqual(self.installed(), [])

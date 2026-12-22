@@ -389,7 +389,7 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If SMP or CMP does not start
 
-If the console says `Waiting for those versions`, [install them](#install-the-fabric-server). If you [undo the release](#release) instead, SMP or CMP starts by itself within a minute after the [pack URL](#pack-urls) serves a release that needs the installed versions.
+If the console says `Waiting for those versions`, [install them](#install-the-fabric-server). If you [undo the release](#release) instead, SMP or CMP starts by itself within a minute after the [pack URL](#pack-urls) serves a release that needs the installed versions. Do not undo it while the installer runs, because Minecraft could then start with only some of the new files.
 
 If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 

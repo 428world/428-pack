@@ -127,7 +127,8 @@ print(minecraft, loader)' \
 
 # Waits a few seconds, and succeeds if the console sent "stop". It discards all other input, because
 # it was not meant for the server that starts later. A line can arrive in parts: $1 is the start of an
-# unfinished one, and this prints the start of the next. 100 bytes are enough to tell it from "stop".
+# unfinished one, and this prints the start of the next. A long one becomes "-", so that no later part
+# can turn it into "stop".
 console_stops() {
     python3 -I -c '
 import os, select, sys, time
@@ -139,7 +140,8 @@ while (left := end - time.monotonic()) > 0:
         *lines, unfinished = (unfinished + text).split(b"\n")
         if b"stop" in (line.strip() for line in lines):
             sys.exit(0)
-        unfinished = unfinished[:100]
+        if len(unfinished) > 100:
+            unfinished = b"-"
         if not text:  # The console is closed.
             time.sleep(left)
 sys.stdout.buffer.write(unfinished)
@@ -153,10 +155,11 @@ pack_needs_other_versions() {
         needed_now=$(needed_versions 2>/dev/null) && [ "$needed_now" != "$1" ]
 }
 
-# Waits until the installed versions are no longer those in $1, or the pack no longer needs those in
-# $2. The installed ones must be the same twice in a row, because fabric-installer replaces the JARs
-# one after the other.
+# Waits until the installed versions are no longer those in $1, which can be empty, or the pack no
+# longer needs those in $2. Either way, the installed ones must be the same twice in a row, because
+# fabric-installer replaces the JARs one after the other.
 wait_for_other_versions() {
+    unwanted=$1
     previous=$1
     unfinished_line=
     looks=0
@@ -165,12 +168,16 @@ wait_for_other_versions() {
             say "Stopped waiting"
             exit 0
         fi
-        current=$(installed_versions 2>/dev/null) || current=$1
-        [ "$current" = "$1" ] || [ "$current" != "$previous" ] || return 0
+        current=$(installed_versions 2>/dev/null) || current=$unwanted
+        [ "$current" = "$unwanted" ] || [ "$current" != "$previous" ] || return 0
         previous=$current
         # Every 10 looks at the console, which is about 30 seconds.
         looks=$(((looks + 1) % 10))
-        [ "$looks" != 0 ] || ! pack_needs_other_versions "$2" || return 0
+        if [ "$looks" = 0 ] && pack_needs_other_versions "$2"; then
+            # Any installed versions can be right now.
+            unwanted=
+            previous=
+        fi
     done
 }
 
@@ -192,7 +199,7 @@ require_versions() {
     say "  java -jar fabric-installer-1.1.2.jar server -mcversion ${needed% *} -loader ${needed#* } -downloadMinecraft"
     explain_other_start
     # Exiting would make Docker restart the container again and again.
-    say "Minecraft is not started yet, and no mods were changed. Waiting for those versions."
+    say "Minecraft is not started yet, and the mods stay as they are. Waiting for those versions."
     wait_for_other_versions "$installed" "$needed"
     say "The installed versions, or those that the pack needs, changed. Checking them."
     # Read the pack again: a newer release can be out by now.
@@ -212,6 +219,8 @@ def has_hash(file, algorithm, wanted):
 
 def fetch_file(path, algorithm, wanted):
     file = (release / path).resolve()
+    if file == release / "pack.toml":
+        sys.exit(f"[start.sh] The pack has a file that would replace pack.toml: {path}")
     if not file.is_relative_to(release):
         sys.exit(f"[start.sh] The pack has a file outside the release folder: {path}")
     if has_hash(file, algorithm, wanted):
@@ -278,6 +287,13 @@ if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
     say "SKIP_PACK_UPDATE is 1, so the mods are not updated"
 else
     install_pack
+    # fabric-installer can finish while the mods are installed, for example if the release that needed
+    # the new versions was undone.
+    while [ "$(installed_versions 2>/dev/null)" != "$needed" ]; do
+        say "The installed versions changed during the install. Checking them again."
+        wait_for_other_versions "" "$needed"
+        install_pack
+    done
 fi
 
 # exec: the server replaces this script, so it gets the console and any signals directly.
