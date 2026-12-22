@@ -410,7 +410,7 @@ With this setting, the script does not compare versions: if you already installe
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
 
 - Remove `SKIP_PACK_UPDATE` and start again, so that the install can finish. It only downloads what is missing. If the console says `Waiting for those versions`, [install them](#install-the-fabric-server) first.
-- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then start with `SKIP_PACK_UPDATE`. If you installed another Minecraft or loader version after that backup, [install the old one](#install-the-fabric-server) again first. If Minecraft has already started with the new version, also restore the world from that backup.
+- Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. If you installed another Minecraft or loader version after that backup, [install the old one](#install-the-fabric-server) again. If Minecraft has already started with the new version, also restore the world from that backup. Only then start with `SKIP_PACK_UPDATE`.
 
 The script compares the mods with a list it made before the failed install, in `.packwiz/mods-before`. If you restored an older backup or changed the mods yourself, they do not match that list. Delete the file only if you are sure that the mods belong together.
 
