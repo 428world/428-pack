@@ -57,6 +57,9 @@ class RecordingHandler(SimpleHTTPRequestHandler):
         # One at a time, so that no request is served before after() has finished.
         with self.server.lock:
             self.server.requested.append(self.path)
+            before = self.server.before_request.pop(self.path, None)
+            if before:
+                before()
             super().do_GET()
             after = self.server.after_request.pop(self.path, None)
             if after:
@@ -95,6 +98,7 @@ class ServerStartTest(unittest.TestCase):
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.http.lock = threading.Lock()
         self.http.requested = []
+        self.http.before_request = {}
         self.http.after_request = {}
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
@@ -338,7 +342,8 @@ class ServerStartTest(unittest.TestCase):
 
     def test_does_not_start_other_versions_that_get_installed_while_it_installs_the_mods(self):
         self.release(alpha="1")
-        self.http.after_request["/alpha-1.jar"] = lambda: self.install_fabric("26.4.1", "0.20.1")
+        # Before the response: after it, the script could finish the install and its last check first.
+        self.http.before_request["/alpha-1.jar"] = lambda: self.install_fabric("26.4.1", "0.20.1")
         with self.waiting() as process:
             self.install_fabric("26.4", "0.20.1")
             self.read_until(process, "server started")
