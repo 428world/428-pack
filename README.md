@@ -374,6 +374,8 @@ This creates `fabric-server-launch.jar`, which the start script runs, and `serve
 4. Run the installer with the new versions, in the server folder. From outside the container, use `docker exec -it -w /mcdr/server <container> sh` to open a shell there.
 5. When the installer has finished, enter `!!MCDR server start` in the MCDReforged console. The script installs the mods, then starts Minecraft.
 
+**If the new versions are older than the installed ones**, and Minecraft has already started with the installed ones, also restore the world from a backup made before that start. Do this before step 5.
+
 To cancel before step 4, enter `!!MCDR server start` too. The script checks the versions again: it starts Minecraft if the release was undone, and otherwise waits again.
 
 If the container restarts before step 5, the script runs again. If it waits again, go back to step 2. If it starts Minecraft before you have run the installer, the release was undone, so do not run the installer.
