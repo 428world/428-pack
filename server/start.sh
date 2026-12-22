@@ -210,9 +210,9 @@ require_versions() {
 # there. Fails if a hash is wrong, which happens if a newer release has replaced the files.
 download_release() {
     python3 -I -c '
-import concurrent.futures, hashlib, pathlib, subprocess, sys, tempfile, tomllib, urllib.parse
+import concurrent.futures, hashlib, pathlib, re, subprocess, sys, tempfile, tomllib, urllib.parse
 # The folder of pack.toml, without any query or fragment.
-site = urllib.parse.urljoin(sys.argv[1], ".").removesuffix("/")
+site = re.split("[?#]", sys.argv[1])[0].rpartition("/")[0]
 release = pathlib.Path(sys.argv[2]).resolve()
 
 def has_hash(file, algorithm, wanted):

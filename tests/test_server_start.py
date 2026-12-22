@@ -238,6 +238,7 @@ class ServerStartTest(unittest.TestCase):
         self.release(alpha="1")
         for suffix in ("?path=a/b", "#a/b"):
             with self.subTest(suffix=suffix):
+                # Files from the last start would not be downloaded again.
                 shutil.rmtree(self.server / ".packwiz" / "release", ignore_errors=True)
                 self.assert_started(self.start(PACK_URL=f"{self.url}/pack.toml{suffix}"))
                 self.assertIn("/index.toml", self.http.requested)
