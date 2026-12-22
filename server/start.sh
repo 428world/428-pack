@@ -155,9 +155,9 @@ pack_needs_other_versions() {
         needed_now=$(needed_versions 2>/dev/null) && [ "$needed_now" != "$1" ]
 }
 
-# Waits until the installed versions are no longer those in $1, which can be empty, or the pack no
-# longer needs those in $2. Either way, the installed ones must be the same twice in a row, because
-# fabric-installer replaces the JARs one after the other.
+# Waits until the installed versions are no longer those in $1, or the pack no longer needs those in
+# $2. If $1 is empty, any installed versions will do. They must always be readable and the same twice
+# in a row, because fabric-installer replaces the JARs one after the other.
 wait_for_other_versions() {
     unwanted=$1
     previous=$1
@@ -183,7 +183,7 @@ wait_for_other_versions() {
 
 # Returns only when the server has the versions that the pack needs. Mods made for other versions
 # could stop the server from starting, or run on the wrong ones. Leaves the pack.toml that it checked
-# in $release.
+# in $release, and its versions in $needed.
 require_versions() {
     mkdir -p "$release"
     curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 -o "$release/pack.toml" "$PACK_URL" ||
@@ -289,8 +289,8 @@ else
     install_pack
     # fabric-installer can finish while the mods are installed, for example if the release that needed
     # the new versions was undone.
-    while [ "$(installed_versions 2>/dev/null)" != "$needed" ]; do
-        say "The installed versions changed during the install. Checking them again."
+    while [ "$(installed_versions)" != "$needed" ]; do
+        say "The installed versions changed during the install. Waiting until they stay the same."
         wait_for_other_versions "" "$needed"
         install_pack
     done
