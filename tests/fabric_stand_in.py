@@ -8,7 +8,7 @@ It does what Fabric installer 1.1.2 and Fabric loader 0.20.1 were seen to do:
   property, it runs server.jar in the current folder. It exits with 1 if Java is too old for that JAR.
 
 If OFFLINE_FILE exists, downloads fail. Each download adds a line to DOWNLOADS_FILE. The Minecraft JAR
-says that it needs the Java version in NEEDED_JAVA, or 25.
+says that it needs the Java version in NEEDED_JAVA, or 25. The installed one is in INSTALLED_JAVA, or 25.
 """
 
 import json

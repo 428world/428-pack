@@ -478,7 +478,7 @@ Some problems do not go away with another start, because somebody must change a 
 
 - The pack has an older Minecraft version than the server.
 - A Minecraft upgrade is not approved, and there is no installed release that can start.
-- Java is too old for the released pack, and the installed release needs a newer Java too or does not exist.
+- Java is too old for the released pack, and there is no installed release that can start.
 - A version in the pack cannot be read.
 - `SKIP_PACK_UPDATE` is set, but the installed mods cannot start. [If SMP or CMP does not start](#if-smp-or-cmp-does-not-start) lists the reasons.
 
@@ -513,6 +513,7 @@ The script refuses this setting and [waits](#if-the-script-waits) in these cases
 
 - There is no installed pack to start with. Remove `SKIP_PACK_UPDATE` and start again. If the first install fails, fix the cause.
 - `mods/pack-versions.txt` is missing or unreadable. Remove `SKIP_PACK_UPDATE` and start again, so that an install can finish, or restore `mods` and `packwiz.json` from a backup that has the file. For an older backup, [create it](#go-back-after-a-minecraft-upgrade).
+- Java is too old for the installed release. [Change the Docker image](#if-java-is-too-old).
 - The mods were made for another Minecraft version than that of the installed server, for example because you restored only `mods` and `packwiz.json`. The console shows both versions. To use the version of the mods, [go back](#go-back-after-a-minecraft-upgrade). To stay on the version of the server, remove `SKIP_PACK_UPDATE` and start again, but not with an older world, because that converts it.
 
 **If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, and the console says so. With `SKIP_PACK_UPDATE` it [waits](#if-the-script-waits), because it installs nothing. Do one of these:

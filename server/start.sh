@@ -81,8 +81,8 @@ wait_for_operator() {
     exit 1
 }
 
-# How to get an install that repairs the mods.
-finish_install() {
+# What to do to let an install repair the mods.
+install_advice() {
     if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
         echo "remove SKIP_PACK_UPDATE and start again, so that an install can finish"
     else
@@ -99,23 +99,24 @@ explain() {
     case $problem in
     "$unfinished")
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
-        say "To fix this, $(finish_install)."
-        say "Or restore mods and packwiz.json from a backup, then delete $mods_before. See the README."
+        say "To fix this, $(install_advice)."
+        say "Or restore mods and packwiz.json from a backup, delete $mods_before and start with SKIP_PACK_UPDATE=1."
+        say "See the README."
         ;;
     "$no_mods")
-        say "There is no installed pack to start with. To fix this, $(finish_install)."
+        say "There is no installed pack to start with. To fix this, $(install_advice)."
         ;;
     "$no_record")
         say "$mods_versions does not say which versions the installed mods were made for."
-        say "To fix this, $(finish_install)."
-        say "Or restore mods and packwiz.json from a backup that has this file."
+        say "To fix this, $(install_advice)."
+        say "Or restore mods and packwiz.json from a backup that has this file, and start with SKIP_PACK_UPDATE=1."
         ;;
     "$other_minecraft")
         say "The installed mods were made for $(describe "$(recorded_versions)")."
         say "The installed server is $(describe "$(installed_server)")."
         say "To go back to the version of the mods, remove ALLOW_MINECRAFT, delete $servers, restore the"
         say "world from the same backup as the mods, and start with SKIP_PACK_UPDATE=1. See the README."
-        say "To use the version of the server or a newer one, $(finish_install). That converts an older world."
+        say "To use the version of the server or a newer one, $(install_advice). That converts an older world."
         ;;
     *)
         [ "${SKIP_PACK_UPDATE:-}" = 1 ] ||
@@ -301,17 +302,19 @@ start_server() {
         -jar "$folder/fabric-server-launch.jar" nogui
 }
 
+# Without explain, because its advice to set SKIP_PACK_UPDATE would not help.
+wait_for_java() {
+    say "Server not started: Java is too old for the installed release."
+    wait_for_operator
+}
+
 # Starts the installed mods with the versions they were made for. Installs that server if it is not
 # there. The next install deletes the other servers.
 start_installed_mods() {
     forget_failed_install
     recorded=$(recorded_versions)
     install_server "$recorded"
-    # Without explain, because its advice to set SKIP_PACK_UPDATE would not help.
-    java_fits "$recorded" || {
-        say "Server not started: Java is too old for the installed release."
-        wait_for_operator
-    }
+    java_fits "$recorded" || wait_for_java
     write_file "$current_server" "$recorded"
     start_server
 }
@@ -342,8 +345,10 @@ check_versions() {
     fi
     say "Released pack: $(describe "$1")"
     case $change in
-    unreadable) explain_and_wait "a version could not be read, so nothing was changed. The pack needs a new release with valid versions." ;;
-    older) explain_and_wait "the pack has an older Minecraft version, so nothing was changed. The pack needs a new release with Minecraft ${running% *} or newer." ;;
+    unreadable) explain_and_wait "a version could not be read, so nothing was changed." \
+            "The pack needs a new release with valid versions." ;;
+    older) explain_and_wait "the pack has an older Minecraft version, so nothing was changed." \
+            "The pack needs a new release with Minecraft ${running% *} or newer." ;;
     esac
     [ "$change" = newer ] ||
         say "The installed Minecraft version is unknown. Do not approve a version older than the world's."
@@ -479,8 +484,11 @@ install_pack() {
         start_installed_release "Minecraft ${pack% *} is not approved, so nothing was changed"
     install_server "$pack"
     # If Java is too old, the new server stays in its folder, so that later starts do not download it.
-    java_fits "$pack" ||
+    java_fits "$pack" || {
+        # The same Minecraft version needs the same Java, so the installed release cannot start either.
+        [ "${running% *}" != "${pack% *}" ] || wait_for_java
         start_installed_release "Java is too old for Minecraft ${pack% *}, so no mods were changed"
+    }
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || {
         forget_failed_install

@@ -144,21 +144,11 @@ class ServerStartTest(unittest.TestCase):
         return self.start_in(self.server, console, **settings)
 
     def start_in(self, server, console="stop\n", **settings):
-        return subprocess.run(
-            ["sh", str(ROOT / "server" / "start.sh")],
-            cwd=server,
-            env=self.environment(**settings),
-            input=console,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=120,
-            # A process group of its own, so that a test can kill the script with all it started.
-            start_new_session=True,
-        )
+        return subprocess.run(**self.script(server, **settings), input=console, timeout=120)
 
-    def environment(self, **settings):
-        return {
+    def script(self, server, **settings):
+        """The arguments with which subprocess runs the start script."""
+        environment = {
             # Settings of whoever runs the tests must not reach the script.
             **{name: value for name, value in os.environ.items() if name not in SETTINGS},
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
@@ -166,6 +156,16 @@ class ServerStartTest(unittest.TestCase):
             "DOWNLOADS_FILE": str(self.downloads),
             "OFFLINE_FILE": str(self.offline),
             **settings,
+        }
+        return {
+            "args": ["sh", str(ROOT / "server" / "start.sh")],
+            "cwd": server,
+            "env": environment,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            # A process group of its own, so that a test can kill the script with all it started.
+            "start_new_session": True,
         }
 
     def installed(self, server=None):
@@ -570,24 +570,19 @@ class ServerStartTest(unittest.TestCase):
         self.release(minecraft="26.5", alpha="1")
         self.assert_started(self.start(), "26.5")
         self.release(minecraft="26.4", alpha="2")
-        with subprocess.Popen(
-            ["sh", str(ROOT / "server" / "start.sh")],
-            cwd=self.server,
-            env=self.environment(),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        ) as script:
+        with subprocess.Popen(**self.script(self.server), stdin=subprocess.PIPE) as script:
             self.addCleanup(script.kill)
             for line in script.stdout:
                 if "Waiting" in line:
                     break
             self.release(minecraft="26.5", alpha="2")
             self.http.requested.clear()
+            # Too short to notice a script that looks at the pack less often than this.
             with self.assertRaises(subprocess.TimeoutExpired):
-                script.wait(2)
-            output, _ = script.communicate("stop\n", timeout=60)
+                script.wait(3)
+            script.stdin.write("stop\n")
+            script.stdin.close()
+            output = script.stdout.read()
         self.assertEqual(script.returncode, 0, output)
         self.assertNotIn("server started", output)
         self.assertEqual(self.http.requested, [])
@@ -597,7 +592,9 @@ class ServerStartTest(unittest.TestCase):
         self.half_install()
         for minecraft in ("26.3", "26.x"):
             self.release(minecraft=minecraft, alpha="3")
-            self.assert_waited(self.start(), "mix", "needs a new release")
+            self.assert_waited(
+                self.start(), "mix", "needs a new release", "start with SKIP_PACK_UPDATE=1"
+            )
 
     def test_the_advice_of_a_wait_fits_the_settings(self):
         self.release(alpha="1")
@@ -703,6 +700,8 @@ class ServerStartTest(unittest.TestCase):
                 "needs Java 25 or newer, but Java 21 is installed",
                 "Change the Docker image",
             )
+            self.assertNotIn("Starting", result.stdout)
+            self.assertEqual(result.stdout.count("Change the Docker image"), 1)
             self.assertEqual(self.installed(), ["alpha-1.jar"])
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-2.jar"])
