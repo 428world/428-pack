@@ -58,15 +58,16 @@ stop() {
     exit 1
 }
 
-# For versions that only an operator can change. Exiting would make Docker restart the container again
-# and again. It never continues by itself, so nothing starts while the operator works on the server.
-wait_for_operator() {
+# For a problem that stays until somebody changes a setting, the files, the Docker image or the pack.
+# Exiting would make Docker restart the container again and again.
+explain_and_wait() {
     explain "$@"
-    wait_for_stop
+    wait_for_operator
 }
 
-# MCDReforged sends "stop" for !!MCDR server stop, and when the container stops.
-wait_for_stop() {
+# Ends the script when the console sends "stop". It never continues by itself, so nothing starts while the
+# operator works on the server. MCDReforged sends "stop" for !!MCDR server stop, and when the container stops.
+wait_for_operator() {
     say "Waiting, because another start would end the same way. This script does not start the server by itself."
     say "When you are done, enter !!MCDR reload config, !!MCDR server stop and !!MCDR server start, in this order."
     say "If you change the container instead, for example its image, starting it is enough."
@@ -80,7 +81,17 @@ wait_for_stop() {
     exit 1
 }
 
-# Says why the server does not start, and what to do about the installed mods.
+# How to get an install that repairs the mods.
+finish_install() {
+    if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
+        echo "remove SKIP_PACK_UPDATE and start again, so that an install can finish"
+    else
+        echo "let an install finish"
+    fi
+}
+
+# Says why the server does not start, and what to do about the installed mods. Also forgets a failed
+# install that changed no mods.
 explain() {
     say "Server not started: $*"
     problem=$(installed_mods_problem)
@@ -88,21 +99,23 @@ explain() {
     case $problem in
     "$unfinished")
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
-        say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
+        say "To fix this, $(finish_install)."
+        say "Or restore mods and packwiz.json from a backup, then delete $mods_before. See the README."
         ;;
     "$no_mods")
-        say "There is no installed pack to start with, so an install must succeed first."
+        say "There is no installed pack to start with. To fix this, $(finish_install)."
         ;;
     "$no_record")
         say "$mods_versions does not say which versions the installed mods were made for."
-        say "Let an install finish, or restore mods and packwiz.json from a backup that has this file."
+        say "To fix this, $(finish_install)."
+        say "Or restore mods and packwiz.json from a backup that has this file."
         ;;
     "$other_minecraft")
         say "The installed mods were made for $(describe "$(recorded_versions)")."
         say "The installed server is $(describe "$(installed_server)")."
         say "To go back to the version of the mods, remove ALLOW_MINECRAFT, delete $servers, restore the"
         say "world from the same backup as the mods, and start with SKIP_PACK_UPDATE=1. See the README."
-        say "To stay on the version of the server, start without SKIP_PACK_UPDATE. That converts an older world."
+        say "To use the version of the server or a newer one, $(finish_install). That converts an older world."
         ;;
     *)
         [ "${SKIP_PACK_UPDATE:-}" = 1 ] ||
@@ -297,7 +310,7 @@ start_installed_mods() {
     # Without explain, because its advice to set SKIP_PACK_UPDATE would not help.
     java_fits "$recorded" || {
         say "Server not started: Java is too old for the installed release."
-        wait_for_stop
+        wait_for_operator
     }
     write_file "$current_server" "$recorded"
     start_server
@@ -305,7 +318,7 @@ start_installed_mods() {
 
 # For a release that must wait: starts the installed one. If it cannot start, waits for the operator.
 start_installed_release() {
-    [ -z "$(installed_mods_problem)" ] || wait_for_operator "$1"
+    [ -z "$(installed_mods_problem)" ] || explain_and_wait "$1"
     say "Starting the installed release, because $1"
     start_installed_mods
 }
@@ -329,8 +342,8 @@ check_versions() {
     fi
     say "Released pack: $(describe "$1")"
     case $change in
-    unreadable) wait_for_operator "a version could not be read, so nothing was changed" ;;
-    older) wait_for_operator "the pack has an older Minecraft version, so nothing was changed" ;;
+    unreadable) explain_and_wait "a version could not be read, so nothing was changed. The pack needs a new release with valid versions." ;;
+    older) explain_and_wait "the pack has an older Minecraft version, so nothing was changed. The pack needs a new release with Minecraft ${running% *} or newer." ;;
     esac
     [ "$change" = newer ] ||
         say "The installed Minecraft version is unknown. Do not approve a version older than the world's."
@@ -466,8 +479,7 @@ install_pack() {
         start_installed_release "Minecraft ${pack% *} is not approved, so nothing was changed"
     install_server "$pack"
     # If Java is too old, the new server stays in its folder, so that later starts do not download it.
-    # A server that has already been switched to is not checked: there is no other release to start.
-    [ "$pack" = "$(installed_server)" ] || java_fits "$pack" ||
+    java_fits "$pack" ||
         start_installed_release "Java is too old for Minecraft ${pack% *}, so no mods were changed"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || {
@@ -513,11 +525,7 @@ fi
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
     problem=$(installed_mods_problem)
-    case $problem in
-    "") ;;
-    "$no_record" | "$other_minecraft") wait_for_operator "SKIP_PACK_UPDATE is 1, but $problem" ;;
-    *) stop "SKIP_PACK_UPDATE is 1, but $problem" ;;
-    esac
+    [ -z "$problem" ] || explain_and_wait "SKIP_PACK_UPDATE is 1, but $problem"
     say "SKIP_PACK_UPDATE is 1, so the pack is not updated"
     start_installed_mods
 fi

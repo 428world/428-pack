@@ -384,7 +384,7 @@ If the pack has an older Minecraft version, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-
 
 ### Approve a Minecraft upgrade
 
-A Minecraft upgrade converts the world, and only a backup can undo that. The script makes no backup, so it waits until you approve the exact version. Approve SMP and CMP separately:
+A Minecraft upgrade converts the world, and only a backup can undo that. The script makes no backup, so the upgrade stays pending until you approve the exact version. Approve SMP and CMP separately:
 
 1. Stop SMP or CMP and **back up its world, `mods` and `packwiz.json`**.
 2. Add the new version to `environment` in `config.yml`:
@@ -474,12 +474,13 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If the script waits
 
-Some problems do not go away with another start, because an operator must change a version or a setting first. The script then shows the reason and `[start.sh] Waiting`, and does not exit, so that Docker does not restart the container again and again. **The container shows as running, but nobody can join.** The script waits if:
+Some problems do not go away with another start, because somebody must change a setting, the files, the Docker image or the pack first. The script then shows the reason and `[start.sh] Waiting`, and does not exit, so that Docker does not restart the container again and again. **The container shows as running, but nobody can join.** The script waits if:
 
 - The pack has an older Minecraft version than the server.
-- A Minecraft upgrade is not approved, or Java is too old, and there is no installed release that can start.
+- A Minecraft upgrade is not approved, and there is no installed release that can start.
+- Java is too old for the released pack, and the installed release needs a newer Java too or does not exist.
 - A version in the pack cannot be read.
-- `SKIP_PACK_UPDATE` is set, but the mods were made for another Minecraft version than that of the installed server, or their versions are unknown.
+- `SKIP_PACK_UPDATE` is set, but the installed mods cannot start. [If SMP or CMP does not start](#if-smp-or-cmp-does-not-start) lists the reasons.
 
 It never starts the server by itself, so you can work on the files while it waits. A restart of the container ends the wait and checks everything again. To continue:
 
@@ -490,7 +491,7 @@ It never starts the server by itself, so you can work on the files while it wait
 
 If the solution is to change the container, such as its image or its environment variables, do that instead and start it.
 
-If the pack has the wrong versions, release a corrected one, then enter `!!MCDR server stop` and `!!MCDR server start`.
+If the pack has the wrong versions, first release a corrected one. Then enter `!!MCDR server stop` and `!!MCDR server start`.
 
 ### If SMP or CMP does not start
 
@@ -508,13 +509,13 @@ Remove the setting after the outage, or SMP or CMP never installs a release agai
 
 With this setting, the script starts the Minecraft and loader versions in `mods/pack-versions.txt`, which the mods were made for. If that server is missing, or the installed one has another loader version, the script installs it first, which needs a download.
 
-The script refuses this setting in these cases. It exits in the first one and [waits](#if-the-script-waits) in the other two:
+The script refuses this setting and [waits](#if-the-script-waits) in these cases:
 
-- There is no installed pack to start with. If the first install fails, fix the cause and start again.
-- `mods/pack-versions.txt` is missing or unreadable. Let an install finish, or restore `mods` and `packwiz.json` from a backup that has the file. For an older backup, [create it](#go-back-after-a-minecraft-upgrade).
+- There is no installed pack to start with. Remove `SKIP_PACK_UPDATE` and start again. If the first install fails, fix the cause.
+- `mods/pack-versions.txt` is missing or unreadable. Remove `SKIP_PACK_UPDATE` and start again, so that an install can finish, or restore `mods` and `packwiz.json` from a backup that has the file. For an older backup, [create it](#go-back-after-a-minecraft-upgrade).
 - The mods were made for another Minecraft version than that of the installed server, for example because you restored only `mods` and `packwiz.json`. The console shows both versions. To use the version of the mods, [go back](#go-back-after-a-minecraft-upgrade). To stay on the version of the server, remove `SKIP_PACK_UPDATE` and start again, but not with an older world, because that converts it.
 
-**If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, even with `SKIP_PACK_UPDATE`, and the console says so. Do one of these:
+**If an install stopped part-way, the mods can be a mix of two releases.** The script never starts with such a mix, and the console says so. With `SKIP_PACK_UPDATE` it [waits](#if-the-script-waits), because it installs nothing. Do one of these:
 
 - Remove `SKIP_PACK_UPDATE` and start again, so that the install can finish. It only downloads what is missing.
 - Restore both `mods` and `packwiz.json` from a backup made before the failed start, replacing the current ones. Then delete `.packwiz/mods-before` and start with `SKIP_PACK_UPDATE`.

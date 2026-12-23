@@ -144,19 +144,10 @@ class ServerStartTest(unittest.TestCase):
         return self.start_in(self.server, console, **settings)
 
     def start_in(self, server, console="stop\n", **settings):
-        environment = {
-            # Settings of whoever runs the tests must not reach the script.
-            **{name: value for name, value in os.environ.items() if name not in SETTINGS},
-            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-            "PACK_URL": f"{self.url}/pack.toml",
-            "DOWNLOADS_FILE": str(self.downloads),
-            "OFFLINE_FILE": str(self.offline),
-            **settings,
-        }
         return subprocess.run(
             ["sh", str(ROOT / "server" / "start.sh")],
             cwd=server,
-            env=environment,
+            env=self.environment(**settings),
             input=console,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -165,6 +156,17 @@ class ServerStartTest(unittest.TestCase):
             # A process group of its own, so that a test can kill the script with all it started.
             start_new_session=True,
         )
+
+    def environment(self, **settings):
+        return {
+            # Settings of whoever runs the tests must not reach the script.
+            **{name: value for name, value in os.environ.items() if name not in SETTINGS},
+            "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+            "PACK_URL": f"{self.url}/pack.toml",
+            "DOWNLOADS_FILE": str(self.downloads),
+            "OFFLINE_FILE": str(self.offline),
+            **settings,
+        }
 
     def installed(self, server=None):
         return sorted(path.name for path in ((server or self.server) / "mods").glob("*.jar"))
@@ -220,7 +222,9 @@ class ServerStartTest(unittest.TestCase):
         """The script waited until the console sent "stop", without starting the server."""
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("server started", result.stdout)
-        for message in (*messages, "!!MCDR server start", "Stopped waiting"):
+        # In this order, CrashRestart cannot run the script again with the old settings.
+        steps = "!!MCDR reload config, !!MCDR server stop and !!MCDR server start, in this order"
+        for message in (*messages, steps, "Stopped waiting"):
             self.assertIn(message, result.stdout)
 
     def test_does_not_start_when_the_pack_is_unreachable_unless_told_to_skip_it(self):
@@ -260,10 +264,10 @@ class ServerStartTest(unittest.TestCase):
 
     def test_does_not_skip_the_install_while_the_mods_mix_two_releases(self):
         self.half_install()
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
         # Docker may retry the install many times before anyone sets SKIP_PACK_UPDATE.
         self.assert_not_started(self.start(), "mix")
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "mix")
         (self.site / "away").rename(self.site / "beta-2.jar")
         self.assert_started(self.start())
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
@@ -332,7 +336,7 @@ class ServerStartTest(unittest.TestCase):
         (self.server / "storage").mkdir()
         (self.server / "mods").symlink_to("storage")
         self.half_install()
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
 
     def test_detects_a_removed_mod_that_was_a_symlink(self):
         self.release(alpha="1", beta="1")
@@ -345,7 +349,7 @@ class ServerStartTest(unittest.TestCase):
         (self.site / "beta-2.jar").rename(self.site / "away")
         self.assert_not_started(self.start())
         self.assertNotIn("alpha-1.jar", self.installed())
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
 
     def test_skips_the_install_once_the_mods_are_restored_from_a_backup(self):
         self.half_install()
@@ -364,7 +368,7 @@ class ServerStartTest(unittest.TestCase):
         self.release(alpha="1", beta="1")
         (self.site / "beta-1.jar").unlink()
         self.assert_not_started(self.start())
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"))
 
     def test_does_not_skip_the_install_before_any_install_has_succeeded(self):
         self.release(alpha="1")
@@ -372,13 +376,13 @@ class ServerStartTest(unittest.TestCase):
         result = self.start()
         self.assert_not_started(result, "could not install the pack", "no installed pack")
         self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
 
     def test_does_not_skip_the_install_when_the_installed_mods_are_gone(self):
         self.release(alpha="1")
         self.assert_started(self.start())
         shutil.rmtree(self.server / "mods")
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
 
     def test_does_not_skip_the_install_when_only_mods_from_outside_the_pack_remain(self):
         self.release(**{"it's alpha": "1"})
@@ -387,7 +391,7 @@ class ServerStartTest(unittest.TestCase):
         (mods / "own.jar").write_text("not from the pack")
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
         (mods / "it's alpha-1.jar").unlink()
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "no installed pack")
         self.assertEqual(self.installed(), ["own.jar"])
 
     def test_does_not_start_while_a_mod_that_left_the_pack_cannot_be_deleted(self):
@@ -562,6 +566,58 @@ class ServerStartTest(unittest.TestCase):
         self.assert_not_started(result, "Waiting")
         self.assertNotIn("Stopped waiting", result.stdout)
 
+    def test_a_corrected_release_during_the_wait_does_not_start_the_server(self):
+        self.release(minecraft="26.5", alpha="1")
+        self.assert_started(self.start(), "26.5")
+        self.release(minecraft="26.4", alpha="2")
+        with subprocess.Popen(
+            ["sh", str(ROOT / "server" / "start.sh")],
+            cwd=self.server,
+            env=self.environment(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as script:
+            self.addCleanup(script.kill)
+            for line in script.stdout:
+                if "Waiting" in line:
+                    break
+            self.release(minecraft="26.5", alpha="2")
+            self.http.requested.clear()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                script.wait(2)
+            output, _ = script.communicate("stop\n", timeout=60)
+        self.assertEqual(script.returncode, 0, output)
+        self.assertNotIn("server started", output)
+        self.assertEqual(self.http.requested, [])
+        self.assert_started(self.start(), "26.5")
+
+    def test_a_half_finished_install_waits_for_a_release_that_can_finish_it(self):
+        self.half_install()
+        for minecraft in ("26.3", "26.x"):
+            self.release(minecraft=minecraft, alpha="3")
+            self.assert_waited(self.start(), "mix", "needs a new release")
+
+    def test_the_advice_of_a_wait_fits_the_settings(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        restore = self.back_up()
+        self.release(minecraft="26.5", alpha="2")
+        self.assert_started(self.start(ALLOW_MINECRAFT="26.5"), "26.5")
+        restore()
+        # The mods are for 26.4 and the server is 26.5.
+        for minecraft, advice in (("26.4", "needs a new release"), ("26.6", "ALLOW_MINECRAFT")):
+            self.release(minecraft=minecraft, alpha="3")
+            result = self.start()
+            self.assert_waited(result, "made for Minecraft 26.4", advice)
+            self.assertNotIn("remove SKIP_PACK_UPDATE", result.stdout)
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "remove SKIP_PACK_UPDATE")
+        (self.server / "mods" / "pack-versions.txt").unlink()
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "remove SKIP_PACK_UPDATE")
+        shutil.rmtree(self.server / "mods")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "remove SKIP_PACK_UPDATE")
+
     def test_refuses_versions_that_it_cannot_read(self):
         self.release(minecraft="26.x", loader="../0.20.1", alpha="1")
         self.assert_refused_without_changes(
@@ -635,6 +691,21 @@ class ServerStartTest(unittest.TestCase):
         self.assertEqual(self.installed(), [])
         self.assert_started(self.start())
         self.assertEqual(self.server_downloads(), [])
+
+    def test_waits_with_an_installed_pack_while_java_is_too_old_for_it(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        for build in ("1", "2"):
+            self.release(alpha=build)
+            result = self.start(INSTALLED_JAVA="21")
+            self.assert_waited(
+                result,
+                "needs Java 25 or newer, but Java 21 is installed",
+                "Change the Docker image",
+            )
+            self.assertEqual(self.installed(), ["alpha-1.jar"])
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
 
     def test_does_not_start_a_missing_server_again_while_java_is_too_old_for_it(self):
         self.release(alpha="1")

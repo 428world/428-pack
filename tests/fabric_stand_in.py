@@ -5,7 +5,7 @@ It does what Fabric installer 1.1.2 and Fabric loader 0.20.1 were seen to do:
 - The installer needs an existing folder. If it cannot download Minecraft, it exits with 1 and leaves
   the libraries and fabric-server-launch.jar behind, but no server.jar.
 - The server runs the Minecraft JAR that the system property fabric.gameJarPath names. Without the
-  property, it runs server.jar in the current folder.
+  property, it runs server.jar in the current folder. It exits with 1 if Java is too old for that JAR.
 
 If OFFLINE_FILE exists, downloads fail. Each download adds a line to DOWNLOADS_FILE. The Minecraft JAR
 says that it needs the Java version in NEEDED_JAVA, or 25.
@@ -53,7 +53,11 @@ def serve(java_options: list[str], launcher: str, arguments: list[str]) -> int:
     with zipfile.ZipFile(launcher) as jar:
         loader = jar.read("loader").decode()
     with zipfile.ZipFile(properties.get("fabric.gameJarPath", "server.jar")) as jar:
-        minecraft = json.loads(jar.read("version.json"))["id"]
+        version = json.loads(jar.read("version.json"))
+    if int(os.environ.get("INSTALLED_JAVA", "25").removeprefix("1.")) < version["java_version"]:
+        print("java.lang.UnsupportedClassVersionError", flush=True)
+        return 1
+    minecraft = version["id"]
     print(f"server started: Minecraft {minecraft}, loader {loader}", flush=True)
     print(f"java options: {' '.join(java_options)}", flush=True)
     print(f"server arguments: {' '.join(arguments)}", flush=True)

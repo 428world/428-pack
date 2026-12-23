@@ -7,7 +7,7 @@ SMP and CMP install the Minecraft and Fabric loader versions that the released p
 - **Only detect a mismatch and refuse to start**: the first proposal in [#11](https://github.com/428world/428-pack/issues/11). Every version change would still need manual work, and a crash after a release would become an outage.
 - **Upgrade Minecraft without approval**: a crash at night could convert a world before anyone made a backup.
 - **Let the script back up the world**: it would need to know where the worlds are and manage disk space. The approval means that the operator has a backup.
-- **Exit when only an operator can fix the versions**: Docker would restart the container again and again. Other failures still exit, because a retry can fix a failed download.
+- **Exit when no release can start until somebody changes something**: Docker would restart the container again and again. A failed install still exits, because a retry can fix a failed download. A missing `PACK_URL` or a leftover `SERVER_JAR` also exits: those are mistakes in the setup, and show at the first start.
 - **Start by itself once the versions match**: tried in [#50](https://github.com/428world/428-pack/pull/50). The server could start while the operator was still making a backup or changing files.
 - **Read the version from the world itself**: more code in the script. It compares the released pack with the installed server instead.
 
