@@ -182,6 +182,7 @@ Neither contains mods or links to them. Both contain packwiz-installer, and the 
 - A file has the wrong Minecraft or loader version.
 - The Prism instance has the wrong pack URL.
 - The `.mrpack` links to or contains a mod.
+- A file does not have the logo.
 - The hook in [Modrinth app](#modrinth-app) is missing, or differs from `MODRINTH_HOOK` in `scripts/checks/export.py`. To change the hook, change both.
 
 The check deletes both files. To keep them, for example to try them in a launcher:
@@ -194,6 +195,12 @@ python3 scripts/export_client.py site export
 `site` must be empty or missing. Git ignores `site` and `export`.
 
 The Prism instance and the hook both use the released pack's URL, so before the first release they have nothing to install. The `.mrpack` itself does not contain the URL.
+
+### Change the logo
+
+Both launchers show `assets/logo.png` as the instance's icon. It is a 512x512 export of `assets/logo.svg`, because the Modrinth app does not accept an SVG. To change the logo, replace both files.
+
+Members who already have an instance keep its icon until they import the file again.
 
 ### Update packwiz-installer
 
@@ -240,30 +247,23 @@ If several apply, raise the highest part only and set the lower parts to 0.
 
 ### Release
 
-Only repo admins can release. Never push a `v*` tag yourself: the **Tag a release** workflow creates it.
+Only repo admins can release. Never push a `v*` tag yourself: the **Release** workflow creates it.
 
-1. In a pull request, set the new `version` in every `packs/<pack>/pack.toml`. Merge it.
-2. Update your copy of `main`, then check the tag and read the release notes. This publishes nothing:
+1. In **Actions > Bump the version**, select **Run workflow**. Keep the branch on `main` and choose the part to raise. The workflow opens a pull request that sets the new `version` in every `packs/<pack>/pack.toml`, and shows the tag and the release notes. In that pull request, select **Approve workflows to run**, because GitHub does not start the check by itself for a bot. Merge it when the check passes.
 
-   ```sh
-   git switch main
-   git pull --tags
-   python3 scripts/release.py v1.1.0+26.4 --released v1.0.0+26.4
-   ```
+   If a pull request with mod changes already set the new version, skip this step.
+2. In **Actions > Release**, select **Run workflow**. Keep the branch on `main`. It asks for nothing, and no approval is needed.
 
-   After `--released`, put the tag of the latest GitHub Release. Leave the option out for the first release.
-3. In **Actions > Tag a release**, select **Run workflow**. Keep the branch on `main` and enter the tag. No approval is needed.
+The workflow builds the tag from the version and Minecraft version in the packs, checks it, shows the release notes and creates the tag on the commit it checked. If the packs disagree or the tag is not newer than the latest release, it stops and creates nothing.
 
-The workflow checks the tag in the same way and creates it on the commit it checked. If the tag is wrong, it stops and creates nothing.
-
-The new tag starts the release workflow, which does the following, in this order:
+The new tag starts **Publish release (automatic)**, which does the following, in this order:
 
 1. Checks the tag and runs the full check.
 2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. For a new Minecraft version, they show operators the exact `ALLOW_MINECRAFT` setting and tell them to make a backup first. If only the loader version changed, they say that SMP and CMP install it at their next start, without approval. For an older Minecraft version, they say that SMP and CMP do not start with the release, and how to keep the installed one. If neither changed, they ask for no action. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
 
-The release workflow stops before it publishes anything if:
+**Publish release (automatic)** stops before it publishes anything if:
 
 - The tag has the wrong form, or disagrees with the version or Minecraft version of any pack.
 - The packs use different loader versions.
@@ -305,9 +305,13 @@ A repo admin does this before the first release:
 1. In **Settings > Pages**, set **Source** to **GitHub Actions**.
 2. In **Settings > Environments > github-pages**, under **Deployment branches and tags**, add a tag rule for `v*`. By default only `main` can publish the site, so a release would fail.
 
+### Set up the version bump once
+
+In **Settings > Actions > General > Workflow permissions**, a repo admin selects **Allow GitHub Actions to create and approve pull requests**. Without it, **Bump the version** cannot open its pull request.
+
 ### Set up the release tags once
 
-The **Tag a release** workflow creates tags as a GitHub App, because tags that a workflow creates with its own token do not start the release workflow. An admin of the organization and the repo does this:
+The **Release** workflow creates tags as a GitHub App, because tags that a workflow creates with its own token do not start **Publish release (automatic)**. An admin of the organization and the repo does this:
 
 1. In the organization's **Settings > Developer settings > GitHub Apps**, create an app. Turn the webhook off, and give it one repository permission: **Contents: Read and write**. Generate a private key, then install the app on this repo only.
 2. In the repo's **Settings > Environments**, create `release`. Under **Deployment branches and tags**, allow only the `main` branch. Do not add required reviewers.

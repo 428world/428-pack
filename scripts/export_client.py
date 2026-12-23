@@ -22,6 +22,9 @@ from packs import ROOT, Pack, PackError
 
 CLIENT = "client"
 CLIENT_URL = f"https://428world.github.io/428-pack/{CLIENT}/pack.toml"
+LOGO = ROOT / "assets" / "logo.png"
+# Prism keeps all icons in one folder, so this name must not be one that another instance uses.
+PRISM_ICON = "428-client"
 
 
 def export_modrinth(site_folder: Path, destination: Path) -> Path:
@@ -40,7 +43,9 @@ def export_modrinth(site_folder: Path, destination: Path) -> Path:
     }
     # No version in the name, because members import the file only once.
     target = destination / "428-client-modrinth.mrpack"
-    write_archive(target, {"modrinth.index.json": to_json(index)}, "overrides")
+    # The Modrinth app only accepts an icon with this name.
+    files = {"modrinth.index.json": to_json(index), "icon.png": LOGO.read_bytes()}
+    write_archive(target, files, "overrides")
     return target
 
 
@@ -57,7 +62,11 @@ def export_prism(site_folder: Path, destination: Path) -> Path:
     }
     # No version in the name, because Prism names the instance after the file and then updates it.
     target = destination / "428-client-prism.zip"
-    files = {"instance.cfg": instance_config(), "mmc-pack.json": to_json(components)}
+    files = {
+        "instance.cfg": instance_config(),
+        "mmc-pack.json": to_json(components),
+        f"{PRISM_ICON}.png": LOGO.read_bytes(),
+    }
     write_archive(target, files, "minecraft")
     return target
 
@@ -66,7 +75,7 @@ def to_json(value: dict) -> str:
     return json.dumps(value, indent=4) + "\n"
 
 
-def write_archive(target: Path, files: dict[str, str], game_folder: str) -> None:
+def write_archive(target: Path, files: dict[str, str | bytes], game_folder: str) -> None:
     """Write a ZIP with these files, and with packwiz-installer in the game's folder."""
     tool_files = [tools.download(tool) for tool in (tools.BOOTSTRAP, tools.INSTALLER)]
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +98,7 @@ def instance_config() -> str:
     return f"""[General]
 ConfigVersion=1.2
 InstanceType=OneSix
+iconKey={PRISM_ICON}
 OverrideCommands=true
 PreLaunchCommand="{escaped}"
 """

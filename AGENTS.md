@@ -2,9 +2,7 @@
 
 ## Mod changes and releases
 
-Merging a mod change publishes nothing. When you add, update or remove mods, ask the user whether to release before you open the PR. On a yes, set the new `version` in every `packs/<pack>/pack.toml` in the same PR, choosing it as `README.md` > "Choose the version" says, and check it with `scripts/release.py`. On a no, leave the version for a later release. Never create or push a `v*` tag: an admin starts the release, as `README.md` > "Release" says.
-
-Label the PR `dependencies` when it adds, updates or removes mods, and `release` when it sets a new `version`. A PR that does both gets both labels.
+Label the PR `dependencies` when it adds, updates or removes mods. Leave the pack `version` and `v*` tags to the release workflows: see `README.md` > "Release".
 
 ## Agent skills
 

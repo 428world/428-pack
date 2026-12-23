@@ -1,0 +1,2 @@
+# Workflows can publish releases, so the other owner must approve any change to them.
+/.github/ @mipgc @skuzow

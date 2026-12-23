@@ -1,0 +1,13 @@
+name = "Bobby"
+filename = "bobby-5.2.18+mc26.4.jar"
+side = "client"
+
+[download]
+url = "https://cdn.modrinth.com/data/M08ruV16/versions/GTkE8HNk/bobby-5.2.18%2Bmc26.4.jar"
+hash-format = "sha512"
+hash = "9e1a8292db860d11a8f8dd08e3e5fac7c9b912bda88b377e6e18e57e91daa53ced1fb40172aba932d05ea3f737e2bf5e15a1df17456ccecfddabb977872f40ca"
+
+[update]
+[update.modrinth]
+mod-id = "M08ruV16"
+version = "GTkE8HNk"
