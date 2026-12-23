@@ -54,6 +54,34 @@ say() {
 }
 
 stop() {
+    explain "$@"
+    exit 1
+}
+
+# For versions that only an operator can change. Exiting would make Docker restart the container again
+# and again. It never continues by itself, so nothing starts while the operator works on the server.
+wait_for_operator() {
+    explain "$@"
+    wait_for_stop
+}
+
+# MCDReforged sends "stop" for !!MCDR server stop, and when the container stops.
+wait_for_stop() {
+    say "Waiting, because another start would end the same way. This script does not start the server by itself."
+    say "When you are done, enter !!MCDR reload config, !!MCDR server stop and !!MCDR server start, in this order."
+    say "If you change the container instead, for example its image, starting it is enough."
+    while read -r line; do
+        [ "$line" != stop ] || {
+            say "Stopped waiting"
+            exit 0
+        }
+    done
+    # The console is closed, so nobody can end the wait.
+    exit 1
+}
+
+# Says why the server does not start, and what to do about the installed mods.
+explain() {
     say "Server not started: $*"
     problem=$(installed_mods_problem)
     [ "$problem" = "$unfinished" ] || forget_failed_install
@@ -81,7 +109,6 @@ stop() {
             say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
         ;;
     esac
-    exit 1
 }
 
 # -L: a mod can be a symlink, and so can the mods folder.
@@ -267,24 +294,24 @@ start_installed_mods() {
     forget_failed_install
     recorded=$(recorded_versions)
     install_server "$recorded"
-    # Without stop, because its advice to set SKIP_PACK_UPDATE would not help.
+    # Without explain, because its advice to set SKIP_PACK_UPDATE would not help.
     java_fits "$recorded" || {
         say "Server not started: Java is too old for the installed release."
-        exit 1
+        wait_for_stop
     }
     write_file "$current_server" "$recorded"
     start_server
 }
 
-# For a release that must wait: starts the installed one, or stops if it is missing or not complete.
+# For a release that must wait: starts the installed one. If it cannot start, waits for the operator.
 start_installed_release() {
-    [ -z "$(installed_mods_problem)" ] || stop "$1"
+    [ -z "$(installed_mods_problem)" ] || wait_for_operator "$1"
     say "Starting the installed release, because $1"
     start_installed_mods
 }
 
 # Whether the pack can be installed on the server that runs here now. If not, the pack waits for
-# approval, and this says how to approve it. Stops if an approval would not help.
+# approval, and this says how to approve it. Waits for the operator if an approval would not help.
 check_versions() {
     running=$(running_versions)
     case $1 in
@@ -302,8 +329,8 @@ check_versions() {
     fi
     say "Released pack: $(describe "$1")"
     case $change in
-    unreadable) stop "a version could not be read, so nothing was changed" ;;
-    older) stop "the pack has an older Minecraft version, so nothing was changed" ;;
+    unreadable) wait_for_operator "a version could not be read, so nothing was changed" ;;
+    older) wait_for_operator "the pack has an older Minecraft version, so nothing was changed" ;;
     esac
     [ "$change" = newer ] ||
         say "The installed Minecraft version is unknown. Do not approve a version older than the world's."
@@ -486,7 +513,11 @@ fi
 
 if [ "${SKIP_PACK_UPDATE:-}" = 1 ]; then
     problem=$(installed_mods_problem)
-    [ -z "$problem" ] || stop "SKIP_PACK_UPDATE is 1, but $problem"
+    case $problem in
+    "") ;;
+    "$no_record" | "$other_minecraft") wait_for_operator "SKIP_PACK_UPDATE is 1, but $problem" ;;
+    *) stop "SKIP_PACK_UPDATE is 1, but $problem" ;;
+    esac
     say "SKIP_PACK_UPDATE is 1, so the pack is not updated"
     start_installed_mods
 fi

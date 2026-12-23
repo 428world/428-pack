@@ -376,9 +376,11 @@ The script installs each combination of Minecraft and loader version in its own 
 | A newer Minecraft version, [approved](#approve-a-minecraft-upgrade) | Upgrades the server and the mods in one start |
 | A newer Minecraft version, not approved | Changes nothing and starts the installed release. The console shows how to approve |
 | An approved Minecraft version that needs a newer Java | Changes no mods and starts the installed release. The console shows [what to do](#if-java-is-too-old) |
-| An older Minecraft version | Changes nothing and does not start, even if that version is approved |
+| An older Minecraft version | Changes nothing and [waits](#if-the-script-waits), even if that version is approved |
 
-In the last case, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) starts the release that is already installed. Versions are compared by their numbers, so 26.10 is newer than 26.9.
+If an upgrade is not approved or needs a newer Java, and there is no installed release that can start, the script [waits](#if-the-script-waits).
+
+If the pack has an older Minecraft version, [`SKIP_PACK_UPDATE`](#if-smp-or-cmp-does-not-start) starts the release that is already installed. Versions are compared by their numbers, so 26.10 is newer than 26.9.
 
 ### Approve a Minecraft upgrade
 
@@ -398,11 +400,11 @@ You can leave the setting in place afterwards. It only approves that version, so
 
 **Until you approve, the upgrade is pending.** SMP or CMP keeps running the installed release, so the other mod changes of the new release wait too. Every start shows the installed versions, the versions of the released pack and the setting to add. Members and vanilla clients may need to select the older Minecraft version to join.
 
-**If an approved upgrade is interrupted**, keep the setting and start again, so that the upgrade can finish. If it has already changed mods and you remove the setting, the script does not start.
+**If an approved upgrade is interrupted**, keep the setting and start again, so that the upgrade can finish. If it has already changed mods and you remove the setting, the script [waits](#if-the-script-waits).
 
 **If the installed server is missing** from `.packwiz/servers`, the script uses the versions in `mods/pack-versions.txt` instead, so a newer Minecraft version still needs approval.
 
-**If the installed Minecraft version is unknown**, for example because that file and `server.jar` are missing too, the script also needs approval, and does not start without it. Never approve a version that is older than the one the world was last played on, because the script cannot check that here.
+**If the installed Minecraft version is unknown**, for example because that file and `server.jar` are missing too, the script also needs approval, and [waits](#if-the-script-waits) without it. Never approve a version that is older than the one the world was last played on, because the script cannot check that here.
 
 ### Go back after a Minecraft upgrade
 
@@ -447,13 +449,13 @@ A new Minecraft version can need a newer Java, which comes with the Docker image
 2. Change the container to a `mcdreforged/mcdreforged-temurin` image with the Java version that is needed, or a newer one. The number after `jdk` in the image's tag is its Java version.
 3. Keep `ALLOW_MINECRAFT` and start again. The script does not download the new server again.
 
-If Java is too old for the installed release too, nothing starts until you change the image. A new server has no installed release, so it does not start either. The same is true for a server that you are [moving to the new start script](#move-an-existing-server-to-the-new-start-script).
+If Java is too old for the installed release too, the script [waits](#if-the-script-waits) until you change the image. A new server has no installed release, so the script waits there too. The same is true for a server that you are [moving to the new start script](#move-an-existing-server-to-the-new-start-script).
 
 ### Move an existing server to the new start script
 
 Older start scripts ran a Fabric server that you installed by hand. To move SMP or CMP over, do this once on each:
 
-1. Make sure that its Minecraft version is the one in the latest release. **Do this before a release that changes Minecraft**: if the `server.jar` in the server folder has an older Minecraft version than the pack, the new script does not start until you [approve the upgrade](#approve-a-minecraft-upgrade), because it has no server of its own to run yet. The loader version can differ.
+1. Make sure that its Minecraft version is the one in the latest release. **Do this before a release that changes Minecraft**: if the `server.jar` in the server folder has an older Minecraft version than the pack, the new script [waits](#if-the-script-waits) until you [approve the upgrade](#approve-a-minecraft-upgrade), because it has no server of its own to run yet. The loader version can differ.
 2. Stop it and back up its world, `mods` and `packwiz.json`. Write down its Minecraft and loader versions. This backup has no `mods/pack-versions.txt`, so you need them to [go back](#go-back-after-a-minecraft-upgrade) to it.
 3. Download the new `start.sh`, as in [Switch SMP or CMP to its pack](#switch-smp-or-cmp-to-its-pack).
 4. Remove `SERVER_JAR` from `config.yml` and from the container's environment variables, if it is there.
@@ -470,7 +472,29 @@ FabricProxy-Lite needs the same forwarding secret as the Velocity proxy. Never c
 
 If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch to the file, remove `FABRIC_PROXY_SECRET` from the container, because even an empty value counts as set. Either one overrides `secret` in `config/FabricProxy-Lite.toml`.
 
+### If the script waits
+
+Some problems do not go away with another start, because an operator must change a version or a setting first. The script then shows the reason and `[start.sh] Waiting`, and does not exit, so that Docker does not restart the container again and again. **The container shows as running, but nobody can join.** The script waits if:
+
+- The pack has an older Minecraft version than the server.
+- A Minecraft upgrade is not approved, or Java is too old, and there is no installed release that can start.
+- A version in the pack cannot be read.
+- `SKIP_PACK_UPDATE` is set, but the mods were made for another Minecraft version than that of the installed server, or their versions are unknown.
+
+It never starts the server by itself, so you can work on the files while it waits. A restart of the container ends the wait and checks everything again. To continue:
+
+1. Do what the console says.
+2. If you changed `config.yml`, enter `!!MCDR reload config` in the MCDReforged console.
+3. Enter `!!MCDR server stop`. The console shows `Stopped waiting`, and the container stays up.
+4. Enter `!!MCDR server start`. If a plugin such as CrashRestart has already started it, MCDReforged says so, and you can ignore that.
+
+If the solution is to change the container, such as its image or its environment variables, do that instead and start it.
+
+If the pack has the wrong versions, release a corrected one, then enter `!!MCDR server stop` and `!!MCDR server start`.
+
 ### If SMP or CMP does not start
+
+If the console says `[start.sh] Waiting`, see [If the script waits](#if-the-script-waits).
 
 If the pack or its server cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
@@ -484,7 +508,7 @@ Remove the setting after the outage, or SMP or CMP never installs a release agai
 
 With this setting, the script starts the Minecraft and loader versions in `mods/pack-versions.txt`, which the mods were made for. If that server is missing, or the installed one has another loader version, the script installs it first, which needs a download.
 
-The script refuses this setting in these cases:
+The script refuses this setting in these cases. It exits in the first one and [waits](#if-the-script-waits) in the other two:
 
 - There is no installed pack to start with. If the first install fails, fix the cause and start again.
 - `mods/pack-versions.txt` is missing or unreadable. Let an install finish, or restore `mods` and `packwiz.json` from a backup that has the file. For an older backup, [create it](#go-back-after-a-minecraft-upgrade).

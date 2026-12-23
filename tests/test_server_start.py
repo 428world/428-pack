@@ -216,6 +216,13 @@ class ServerStartTest(unittest.TestCase):
         for message in messages:
             self.assertIn(message, result.stdout)
 
+    def assert_waited(self, result, *messages):
+        """The script waited until the console sent "stop", without starting the server."""
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("server started", result.stdout)
+        for message in (*messages, "!!MCDR server start", "Stopped waiting"):
+            self.assertIn(message, result.stdout)
+
     def test_does_not_start_when_the_pack_is_unreachable_unless_told_to_skip_it(self):
         self.release(alpha="1")
         self.assert_started(self.start())
@@ -286,7 +293,7 @@ class ServerStartTest(unittest.TestCase):
         restore()
         # The installed server is still there, and it would convert the restored world.
         result = self.start(SKIP_PACK_UPDATE="1")
-        self.assert_not_started(
+        self.assert_waited(
             result,
             "made for Minecraft 26.4, Fabric loader 0.20.1",
             "installed server is Minecraft 26.5, Fabric loader 0.21.0",
@@ -483,7 +490,7 @@ class ServerStartTest(unittest.TestCase):
     def assert_refused_without_changes(self, *messages, **settings):
         before = self.files()
         result = self.start(**settings)
-        self.assert_not_started(result, "nothing was changed", *messages)
+        self.assert_waited(result, "nothing was changed", *messages)
         self.assertEqual(self.files(), before)
         self.assertEqual(self.server_downloads(), [])
         return result
@@ -544,6 +551,16 @@ class ServerStartTest(unittest.TestCase):
             ALLOW_MINECRAFT="26.9",
         )
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"), "26.10")
+
+    def test_only_stop_ends_the_wait_for_an_operator(self):
+        self.release(minecraft="26.5", alpha="1")
+        self.assert_started(self.start(), "26.5")
+        self.release(minecraft="26.4", alpha="2")
+        self.assert_waited(self.start(console="list\n\nsay stop\nstop\n"), "older")
+        # Without a console, nobody can end the wait, so the script fails instead.
+        result = self.start(console="list\nsay stop\n")
+        self.assert_not_started(result, "Waiting")
+        self.assertNotIn("Stopped waiting", result.stdout)
 
     def test_refuses_versions_that_it_cannot_read(self):
         self.release(minecraft="26.x", loader="../0.20.1", alpha="1")
@@ -611,7 +628,7 @@ class ServerStartTest(unittest.TestCase):
     def test_a_new_server_installs_no_mods_until_java_is_new_enough(self):
         self.release(alpha="1")
         result = self.start(INSTALLED_JAVA="1.8")
-        self.assert_not_started(
+        self.assert_waited(
             result, "needs Java 25 or newer, but Java 8 is installed", "Change the Docker image"
         )
         self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
@@ -626,7 +643,7 @@ class ServerStartTest(unittest.TestCase):
         self.release(alpha="2")
         for skip in ("", "1"):
             result = self.start(INSTALLED_JAVA="21", SKIP_PACK_UPDATE=skip)
-            self.assert_not_started(
+            self.assert_waited(
                 result,
                 "needs Java 25 or newer, but Java 21 is installed",
                 "Server not started: Java is too old for the installed release",
@@ -832,15 +849,15 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         record = self.server / "mods" / "pack-versions.txt"
         record.write_text("26.4\n")
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "pack-versions.txt")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "pack-versions.txt")
         record.unlink()
         result = self.start(SKIP_PACK_UPDATE="1")
-        self.assert_not_started(result, "pack-versions.txt")
+        self.assert_waited(result, "pack-versions.txt")
         self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
         # A server that somebody installed by hand does not replace the record.
         self.delete_servers()
         self.install_by_hand("26.4")
-        self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "pack-versions.txt")
+        self.assert_waited(self.start(SKIP_PACK_UPDATE="1"), "pack-versions.txt")
 
     def test_skipping_the_install_starts_restored_mods_with_the_loader_they_were_made_for(self):
         self.release(alpha="1")
@@ -893,7 +910,7 @@ class ServerStartTest(unittest.TestCase):
         self.assertIn("alpha-2.jar", self.installed())
         (self.site / "away").rename(self.site / "beta-2.jar")
         result = self.start()
-        self.assert_not_started(result, "not approved", "mix")
+        self.assert_waited(result, "not approved", "mix")
         self.assert_upgrade_is_pending(
             result,
             "Minecraft 26.4, Fabric loader 0.20.1",
