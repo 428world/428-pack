@@ -171,7 +171,7 @@ Only add a config file when a mod's default settings cause a problem on SMP or C
 2. Add the path to `files` in the pack's expected list, such as `expected/client.toml`.
 3. Tell members about it in [Installing the Client pack](#installing-the-client-pack), and in the release notes after the release is published. The notes only list mod changes by themselves.
 
-If you remove a config file from the pack later, also by reverting the change that added it, packwiz-installer deletes it from every member's instance, with the changes they made to it. The mod then goes back to its default settings. Tell members in the release notes.
+To remove a config file, delete it, run `packwiz refresh` in the pack's folder and remove its path from `files` in the expected list. Once that is released, packwiz-installer deletes the file from every member's instance, with the changes they made to it, and the mod goes back to its default settings. The same happens if you revert the change that added the file. Tell members in the release notes.
 
 ### Check your changes
 
