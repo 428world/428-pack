@@ -368,7 +368,7 @@ This creates `fabric-server-launch.jar`, which the start script runs, and `serve
 
 Keep the fabric-installer version here the same as in the message in `server/start.sh`.
 
-**When a release changes the Minecraft or loader version, install the new versions by hand.** The release notes flag such a release. After the release, do this for SMP and for CMP:
+**When a release changes the Minecraft or loader version, install the new versions by hand.** The release notes flag such a release. Wait 10 minutes after the release, because until then GitHub can still serve the old one. Then do this for SMP and for CMP:
 
 1. Enter `!!MCDR server restart` in the MCDReforged console. If the installed versions are not exactly the ones that the pack needs, the script changes no mods and does not start Minecraft. It shows both pairs of versions and the installer command, then waits with the container still running.
 2. Enter `!!MCDR server stop`.
@@ -394,6 +394,8 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 If the console says `Waiting for !!MCDR server stop`, the server does not have the versions that the pack needs. [Install them](#install-the-fabric-server).
 
 If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
+
+If the reason is `Your index file hash is invalid!` and a release was published in the last 10 minutes, GitHub is still serving a mix of the old and the new release. No mods were changed. Wait, then start again.
 
 To start with the mods that are already installed, for example during a GitHub outage or until you can install new versions, add this to `environment` in `config.yml`:
 

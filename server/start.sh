@@ -94,7 +94,9 @@ leftover_mods() {
 # Returns only if the server has the versions that the pack needs. If not, it waits for the operator,
 # because Docker would restart the container again and again if it exited.
 check_versions() {
-    pack=$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "$PACK_URL") ||
+    # GitHub Pages caches the compressed files separately, and packwiz-installer asks for those.
+    pack=$(curl -fsSL --compressed -H "Accept-Encoding: gzip" \
+        --retry 3 --connect-timeout 10 --max-time 60 "$PACK_URL") ||
         stop "could not install the pack, because $PACK_URL could not be downloaded"
     # The loader version is from the classpath, because the libraries folder can also hold older loaders.
     versions=$(printf '%s\n' "$pack" | python3 -I -c '
@@ -130,6 +132,31 @@ EOF
     exit 0
 }
 
+# Runs the packwiz-installer command in the arguments on the pack.toml that check_versions read.
+# Another download could return another release, because GitHub Pages caches files for 10 minutes.
+# The installer accepts no other files than those that this pack.toml has the checksums of.
+install_checked_pack() {
+    python3 -I -c '
+import http.server, os, subprocess, sys, threading, urllib.parse
+pack_url, pack, *command = sys.argv[1:]
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/pack.toml":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(os.fsencode(pack))
+        else:
+            self.send_response(302)
+            self.send_header("Location", urllib.parse.urljoin(pack_url, "." + self.path))
+            self.end_headers()
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{server.server_port}/pack.toml"
+sys.exit(subprocess.run([*command, url]).returncode)' "$PACK_URL" "$pack" "$@"
+}
+
 install_pack() {
     [ -n "${PACK_URL:-}" ] || stop "PACK_URL is not set"
     # Keep these the same as in scripts/tools.py.
@@ -145,9 +172,9 @@ install_pack() {
     pack_mods >>"$pack_mods_before"
     sort -u -o "$pack_mods_before" "$pack_mods_before"
     # The installer must not read the console commands meant for the server.
-    java -jar "$tools/packwiz-installer-bootstrap.jar" \
+    install_checked_pack java -jar "$tools/packwiz-installer-bootstrap.jar" \
         --bootstrap-no-update --bootstrap-main-jar "$tools/packwiz-installer.jar" \
-        --no-gui --side server "$PACK_URL" </dev/null ||
+        --no-gui --side server </dev/null ||
         stop "could not install the pack. The reason is in the lines above."
     # The installer only warns when it cannot delete a mod that left the pack, and then forgets it.
     leftover_mods | while IFS= read -r file; do

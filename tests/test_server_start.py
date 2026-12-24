@@ -51,6 +51,7 @@ class RecordingHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         self.server.requested.append(self.path)
+        self.server.before_response(self)
         super().do_GET()
 
 
@@ -85,6 +86,7 @@ class ServerStartTest(unittest.TestCase):
         handler = functools.partial(RecordingHandler, directory=self.site)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.http.requested = []
+        self.http.before_response = lambda request: None
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
@@ -194,7 +196,7 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertIn("/alpha-1.jar", self.http.requested)
         self.assert_started(self.start())
-        self.assertEqual(self.http.requested, ["/pack.toml", "/pack.toml"])
+        self.assertEqual(self.http.requested, ["/pack.toml"])
 
     def test_waits_for_the_versions_that_the_pack_needs_before_it_changes_mods(self):
         self.release(alpha="1")
@@ -219,6 +221,52 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
         self.assertEqual(self.installed(), ["alpha-1.jar"])
         self.install_fabric(minecraft, loader)
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
+
+    def answer_once_with(self, old_pack, new_pack):
+        """Serve an old pack.toml once, as GitHub Pages can for some minutes after a release."""
+        answers = iter([old_pack])
+
+        def choose_pack(request):
+            if request.path == "/pack.toml":
+                (self.site / "pack.toml").write_bytes(next(answers, new_pack))
+
+        self.http.before_response = choose_pack
+
+    def test_installs_only_the_release_whose_versions_it_checked(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        installed_pack = (self.site / "pack.toml").read_bytes()
+        self.release(alpha="2")
+        missed_pack = (self.site / "pack.toml").read_bytes()
+        self.release("26.4.1", alpha="3")
+        new_pack = (self.site / "pack.toml").read_bytes()
+
+        self.answer_once_with(installed_pack, new_pack)
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+        # The files of this release are gone, so it cannot be installed.
+        self.answer_once_with(missed_pack, new_pack)
+        self.assert_not_started(self.start(), "could not install the pack", "SKIP_PACK_UPDATE=1")
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+        self.assert_waited(self.start(), "needs: Minecraft 26.4.1 ")
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def test_reads_the_pack_from_the_same_cache_as_the_other_files(self):
+        self.release(alpha="1")
+        old_pack = (self.site / "pack.toml").read_bytes()
+        self.release(alpha="2")
+        new_pack = (self.site / "pack.toml").read_bytes()
+
+        # GitHub Pages caches compressed and uncompressed files separately.
+        def choose_pack(request):
+            compressed = request.headers["Accept-Encoding"] == "gzip"
+            (self.site / "pack.toml").write_bytes(new_pack if compressed else old_pack)
+
+        self.http.before_response = choose_pack
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-2.jar"])
 
