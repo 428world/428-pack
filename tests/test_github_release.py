@@ -481,6 +481,45 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertTrue(contents[4].startswith(too_long[4000:] + "\nshort\n"))
         self.assertEqual(len(contents), 5)
 
+    def test_retries_a_temporary_failure_after_the_wait_that_discord_gives(self):
+        tag = self.publish_notes("Notes")
+        for failure, waits in (
+            ((429, {"Retry-After": "2.5"}), [2.5]),
+            ((503, {"Retry-After": "7"}), [7]),
+            ((429, {"Retry-After": "soon"}), [1]),
+            (500, [1]),
+            ("disconnect", [1]),
+        ):
+            with self.subTest(failure):
+                self.discord.messages.clear()
+                self.waits_file.write_text("")
+                self.discord.post_failures = [failure]
+                self.step("announce", tag)
+                self.assertEqual(len(self.discord.messages), 1)
+                self.assertEqual(self.waits(), waits)
+
+    def test_stops_after_a_limited_number_of_retries(self):
+        tag = self.publish_notes("Notes")
+        for failure, message, posts in (
+            (500, "HTTP 500", 5),
+            ("disconnect", "RemoteDisconnected", 5),
+            ((429, {"Retry-After": "3600"}), "3600 seconds", 1),
+            (404, "HTTP 404", 1),
+            ((302, {"Location": self.webhook}), "HTTP 302", 1),
+        ):
+            with self.subTest(failure):
+                self.discord.posts = 0
+                self.discord.post_failures = [failure] * 50
+                self.assert_announcement_fails(tag, message)
+                self.assertEqual(self.discord.posts, posts)
+
+    def assert_announcement_fails(self, tag, *messages):
+        result = self.run_script("announce", tag)
+        for message in messages:
+            self.assert_stops(result, message)
+        self.assertNotIn("secret-token", result.stdout + result.stderr)
+        return result
+
 
 if __name__ == "__main__":
     unittest.main()
