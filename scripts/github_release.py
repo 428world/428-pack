@@ -8,13 +8,14 @@ Usage:
   python3 scripts/github_release.py publish <tag>         publish the draft
   python3 scripts/github_release.py announce <tag>        post the published release to Discord
 
-"Re-run failed jobs" does not repeat the jobs that succeeded, even days later. So each step looks
-up the published releases again, and can be repeated after a failure. Drafts are never counted as
-releases. check and publish also look up which release the live site has. <folder> has the notes in
-notes.md, the tag that they compare with in previous.txt, and the files to attach in assets.
+"Re-run failed jobs" does not repeat the jobs that succeeded, even days later. So every step can be
+repeated after a failure, and each one except announce looks up the published releases again. Drafts
+are never counted as releases. check and publish also look up which release the live site has.
+<folder> has the notes in notes.md, the tag that they compare with in previous.txt, and the files to
+attach in assets.
 
-announce replaces nothing, so it can also be repeated after a newer release. It posts to the webhook
-in the environment variable DISCORD_WEBHOOK_URL.
+announce replaces nothing, so it only looks up its own release, and can also be repeated after a
+newer one. It posts to the webhook in the environment variable DISCORD_WEBHOOK_URL.
 """
 
 import argparse

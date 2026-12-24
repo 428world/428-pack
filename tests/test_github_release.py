@@ -1,10 +1,10 @@
 """Runs scripts/github_release.py in the order that the release workflow does.
 
-Only gh is replaced. The replacement keeps releases in a file and behaves like gh 2 does: several
-drafts can have one tag, published releases cannot, and view, edit and delete find either kind.
-It keeps the deployments in a second file. GitHub lists the newest deployment first, and the newest
-state of each first. A successful one becomes inactive when a newer one succeeds. Without an
-environment in the query, GitHub lists the deployments of all environments.
+Only gh, Discord and the waits are replaced. The replacement of gh keeps releases in a file and
+behaves like gh 2 does: several drafts can have one tag, published releases cannot, and view, edit
+and delete find either kind. It keeps the deployments in a second file. GitHub lists the newest
+deployment first, and the newest state of each first. A successful one becomes inactive when a newer
+one succeeds. Without an environment in the query, GitHub lists the deployments of all environments.
 
 A local HTTP server stands in for Discord. The script's waits are written to a file, not waited for.
 """

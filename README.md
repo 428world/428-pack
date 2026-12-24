@@ -286,7 +286,7 @@ The new tag starts **Publish release (automatic)**, which does the following, in
 
 Fix the problem in a pull request, then release it under the next version.
 
-If a step from 2 to 4 failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, or a version older than the failed one was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version. If the notes compare with an outdated version, the workflow stops before it publishes the site.
+If a step from 2 to 4 failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works for each of these steps, for up to 30 days. If the draft was deleted, or a version older than the failed one was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version. If the notes compare with an outdated version, the workflow stops before it publishes the site.
 
 **If a newer version was published since the failure, or is live on the site, do not re-run the failed release.** The workflow would stop. Delete the draft of the failed release. If the newer version lacks changes that you need, release them under a new, higher version.
 
