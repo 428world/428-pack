@@ -275,6 +275,7 @@ The new tag starts **Publish release (automatic)**, which does the following, in
 2. Saves a draft GitHub Release with the notes and the two Client pack files. Only maintainers can see it. The notes flag any change of Minecraft or loader version, and list the mod changes in all packs since the previous release. The notes of the first release list all its mods as added.
 3. Publishes the site it checked. SMP, CMP and members get the new mods from now on.
 4. Publishes the draft and marks it as the latest release.
+5. Announces the release on Discord, with its notes and links to its files.
 
 **Publish release (automatic)** stops before it publishes anything if:
 
@@ -285,9 +286,11 @@ The new tag starts **Publish release (automatic)**, which does the following, in
 
 Fix the problem in a pull request, then release it under the next version.
 
-If a later step failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works after a failure at any step, for up to 30 days. If the draft was deleted, or a version older than the failed one was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version. If the notes compare with an outdated version, the workflow stops before it publishes the site.
+If a step from 2 to 4 failed, for example during a GitHub outage, select **Re-run failed jobs** on the workflow run. This works for each of these steps, for up to 30 days. If the draft was deleted, or a version older than the failed one was published since the failure, select **Re-run all jobs** instead. This makes the draft again, with notes that compare it with the right version. If the notes compare with an outdated version, the workflow stops before it publishes the site.
 
 **If a newer version was published since the failure, or is live on the site, do not re-run the failed release.** The workflow would stop. Delete the draft of the failed release. If the newer version lacks changes that you need, release them under a new, higher version.
+
+**If only the announcement failed, the release is published and live.** Select **Re-run failed jobs**, which repeats only the announcement. Unlike the other jobs, it replaces nothing, so you can re-run it even after a newer release, for up to 30 days. A failed announcement deletes the messages it already sent. Before you re-run it, read the end of its log. If it says that a message may be in the channel, or lists messages that it could not delete, look in Discord and delete them by hand. Do the same if the job was stopped halfway.
 
 To undo a release, release the older mods under a new, higher version.
 
@@ -333,6 +336,16 @@ The **Release** workflow creates tags as a GitHub App, because tags that a workf
 5. Make a release with the workflow. When it works, remove **Repository admin** from the same bypass list. From then on, GitHub refuses tags pushed from a computer, even by an admin.
 
 The workflow on `main` is what limits releases to admins. Before you give write access to somebody who is not an admin, require an approval for pull requests to `main`, so that they cannot remove that limit alone.
+
+### Set up the Discord announcements once
+
+Whoever has the webhook URL can post to the channel, so never write it in an issue, a pull request or a commit. Somebody who can manage webhooks in Discord and is also a repo admin does this before the first release:
+
+1. In the settings of the Discord channel, under **Integrations > Webhooks**, create a webhook. Choose the name and picture that the announcements should show, then copy its URL.
+2. In the repo's **Settings > Environments**, create `discord`. Under **Deployment branches and tags**, allow only tags, with a rule for `v*`. Do not add required reviewers. The `release` environment does not work here, because it only allows `main`.
+3. In that environment, add the secret `DISCORD_WEBHOOK_URL` with the URL.
+
+Without the secret, the announcement fails, but the release is still published. To replace the webhook, create a new one, change the secret, then delete the old webhook.
 
 ## Running SMP and CMP
 
