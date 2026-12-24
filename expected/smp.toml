@@ -2,6 +2,7 @@
 side = "server"
 mods = [
     "carpet",
+    "carpet-tis-addition",
     "carpet428",
     "fabric-api",
     "fabricproxy-lite",
