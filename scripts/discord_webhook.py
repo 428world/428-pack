@@ -18,6 +18,9 @@ USER_AGENT = "release-announcer/1.0"
 SUPPRESS_EMBEDS = 1 << 2
 MESSAGE_LIMIT = 2000  # Characters.
 TIMEOUT = 10  # Seconds, like the waits.
+# A line with only a zero-width space. Discord trims blank lines at the start of a message, and shows
+# little space after a list.
+SPACE = "\u200b"
 ATTEMPTS = 5
 LONGEST_WAIT = 60
 
@@ -136,10 +139,13 @@ def retry_after(error: urllib.error.HTTPError) -> float | None:
 
 
 def divide(text: str) -> list[str]:
-    """Divide the text into messages between lines, or inside a line that is too long for one."""
+    """Divide the text into messages between lines, or inside a line that is too long for one.
+
+    A line with only SPACE stays with the line below it.
+    """
     messages = []
     message = ""
-    for line in text.split("\n"):
+    for line in re.split(f"(?<!^{SPACE})\n", text, flags=re.MULTILINE):
         longer = f"{message}\n{line}" if message else line
         if len(longer) <= MESSAGE_LIMIT:
             message = longer

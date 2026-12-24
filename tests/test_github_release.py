@@ -452,10 +452,10 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertEqual(
             message["content"],
             f"# [428 Pack v1.0.0+26.4]({pages}/tag/v1.0.0%2B26.4)\n"
-            "Nothing changed.\n\n- [`mod-1.0`](https://example.invalid/mod)\n\n"
+            "Nothing changed.\n\n- [`mod-1.0`](https://example.invalid/mod)\n\n\u200b\n"
             "**Downloads:** "
             f"[428-client-modrinth.mrpack]({pages}/download/v1.0.0%2B26.4/428-client-modrinth.mrpack)"
-            f" · [428-client-prism.zip]({pages}/download/v1.0.0%2B26.4/428-client-prism.zip)",
+            f" - [428-client-prism.zip]({pages}/download/v1.0.0%2B26.4/428-client-prism.zip)",
         )
         self.assertEqual(message["allowed_mentions"], {"parse": []})
         self.assertEqual(message["flags"], 1 << 2)  # SUPPRESS_EMBEDS
@@ -492,10 +492,18 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertLessEqual(max(map(len, contents)), 2000)
         title, *notes, downloads = "\n".join(contents).split("\n")
         self.assertTrue(title.startswith("# [428 Pack v1.0.0+26.4]"))
-        self.assertEqual([line for line in notes if line], lines)
+        self.assertEqual([line for line in notes if line.strip("\u200b")], lines)
         self.assertTrue(downloads.startswith("**Downloads:** "))
         for message in self.discord.messages.values():
             self.assertEqual((message["allowed_mentions"], message["flags"]), ({"parse": []}, 4))
+
+    def test_keeps_the_space_above_the_downloads_when_they_start_a_message(self):
+        # The first message has room for the space, but not for the downloads.
+        self.step("announce", self.publish_notes("x" * 1900))
+        first, second = self.discord.contents()
+        self.assertLess(len(first), 1995)
+        self.assertNotIn("\u200b", first)
+        self.assertTrue(second.startswith("\u200b\n**Downloads:** "), second)
 
     def test_divides_inside_a_line_only_when_the_line_is_too_long(self):
         exact, too_long = "a" * 2000, "b" * 1999 + "c" * 1999 + "d" * 500

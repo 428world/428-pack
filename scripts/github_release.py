@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from discord_webhook import Webhook
+from discord_webhook import SPACE, Webhook
 from packs import PackError
 from release import prepare, previous_release
 
@@ -86,10 +86,11 @@ def announce(tag: str) -> None:
     release = json.loads(gh("release", "view", tag, "--json", "isDraft,url,body,assets"))
     if release["isDraft"]:
         raise PackError(f"The release {tag} is still a draft. Publish it before announcing it.")
-    downloads = " · ".join(f"[{asset['name']}]({asset['url']})" for asset in release["assets"])
+    downloads = " - ".join(f"[{asset['name']}]({asset['url']})" for asset in release["assets"])
     webhook.post(
         f"# [428 Pack {tag}]({release['url']})\n"
         f"{release['body'].rstrip()}\n\n"
+        f"{SPACE}\n"
         f"**Downloads:** {downloads}"
     )
 
