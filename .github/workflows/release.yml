@@ -56,7 +56,8 @@ jobs:
           include-hidden-files: true # Publish exactly what was checked.
 
   # "Re-run failed jobs" keeps the result of the build job, even if a newer release has been
-  # published since. So every job below checks for a newer release itself.
+  # published since. So every job below checks for a newer release itself, except the announcement,
+  # which replaces nothing.
   draft-release:
     needs: build
     runs-on: ubuntu-latest
@@ -121,3 +122,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: python3 scripts/github_release.py publish "$TAG"
+
+  announce-release:
+    needs: publish-release
+    runs-on: ubuntu-latest
+    # If the job is stopped halfway, the messages that it sent stay in the channel. One request can
+    # take 5 minutes with its retries. This is enough to send 6 messages and delete them again.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    environment: discord
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python3 scripts/github_release.py announce "$TAG"
