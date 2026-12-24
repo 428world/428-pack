@@ -6,14 +6,14 @@
 # Settings, as environment variables:
 #   PACK_URL          URL of the server's pack.toml. Required.
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
-#   SERVER_JAR        JAR that starts the Fabric server. Default: fabric-server-launch.jar
 #   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed, without checking
 #                     the versions.
 #                     Refused if there is no installed pack, or while a failed install
 #                     has changed only some of the mods.
 set -eu
 
-server_jar=${SERVER_JAR:-fabric-server-launch.jar}
+# The JAR that fabric-installer creates.
+server_jar=fabric-server-launch.jar
 tools=.packwiz
 github=https://github.com/packwiz
 # The mods as they were before an install that has not succeeded yet.
@@ -96,9 +96,11 @@ leftover_mods() {
 # Sets pack_toml to the contents of the pack.toml that it checked.
 check_versions() {
     # GitHub Pages caches the compressed files separately, and packwiz-installer asks for those.
-    pack_toml=$(curl -fsSL --compressed -H "Accept-Encoding: gzip" \
-        --retry 3 --connect-timeout 10 --max-time 60 "$PACK_URL") ||
+    # -o: curl can discard a partial download before it retries only if it writes to a file.
+    curl -fsSL --compressed -H "Accept-Encoding: gzip" \
+        --retry 3 --connect-timeout 10 --max-time 60 -o "$tools/pack.toml" "$PACK_URL" ||
         stop "could not install the pack, because $PACK_URL could not be downloaded"
+    pack_toml=$(cat "$tools/pack.toml")
     # The loader version is from the classpath, because the libraries folder can also hold older loaders.
     versions=$(printf '%s\n' "$pack_toml" | python3 -I -c '
 import json, re, sys, tomllib, zipfile
@@ -123,6 +125,8 @@ EOF
     say "The pack needs: $needed"
     say "Installed:      $installed"
     (stop "the installed versions are not the ones that the pack needs.") || true
+    say "If a release was published in the last 10 minutes and the needed versions are older than the installed ones, do not install them."
+    say "GitHub may still serve the old release: enter !!MCDR server stop, wait 10 minutes, and enter !!MCDR server start."
     say "To install the needed versions, enter !!MCDR server stop and back up the world."
     say "Then run this in the server folder, and enter !!MCDR server start:"
     # Keep the fabric-installer version the same as in the README.

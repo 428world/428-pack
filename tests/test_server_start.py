@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import tools  # noqa: E402
 
-SETTINGS = ("PACK_URL", "JAVA_OPTIONS", "SERVER_JAR", "SKIP_PACK_UPDATE")
+SETTINGS = ("PACK_URL", "JAVA_OPTIONS", "SKIP_PACK_UPDATE")
 JAVA = """#!/bin/sh
 case " $* " in
 *" fabric-server-launch.jar "*)
@@ -51,8 +51,9 @@ class RecordingHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         self.server.requested.append(self.path)
-        self.server.before_response(self)
-        super().do_GET()
+        # A test can answer by itself and return True, or change the site before the normal answer.
+        if not self.server.answer(self):
+            super().do_GET()
 
 
 class ServerStartTest(unittest.TestCase):
@@ -86,7 +87,7 @@ class ServerStartTest(unittest.TestCase):
         handler = functools.partial(RecordingHandler, directory=self.site)
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.http.requested = []
-        self.http.before_response = lambda request: None
+        self.http.answer = lambda request: False
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
         self.addCleanup(self.http.shutdown)
@@ -97,7 +98,7 @@ class ServerStartTest(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o755)
 
-    def install_fabric(self, minecraft="26.4", loader="0.20.1", launcher="fabric-server-launch.jar"):
+    def install_fabric(self, minecraft="26.4", loader="0.20.1"):
         """Write the parts of the server's JARs that hold the versions."""
         with zipfile.ZipFile(self.server / "server.jar", "w") as jar:
             jar.writestr("version.json", json.dumps({"id": minecraft}))
@@ -106,7 +107,7 @@ class ServerStartTest(unittest.TestCase):
             "Class-Path: libraries/org/ow2/asm/asm/9.9/asm-9.9.jar libraries/net/fabricmc/"
             f"fabric-loader/{loader[:3]}\r\n {loader[3:]}/fabric-loader-{loader}.jar\r\n"
         )
-        with zipfile.ZipFile(self.server / launcher, "w") as jar:
+        with zipfile.ZipFile(self.server / "fabric-server-launch.jar", "w") as jar:
             jar.writestr("META-INF/MANIFEST.MF", manifest)
 
     def release(self, minecraft="26.4", loader="0.20.1", **mods):
@@ -213,6 +214,8 @@ class ServerStartTest(unittest.TestCase):
                     self.start(),
                     f"needs: Minecraft {minecraft} and Fabric loader {loader}\n",
                     "Installed:      Minecraft 26.4 and Fabric loader 0.20.1\n",
+                    "older than the installed ones, do not install them.\n",
+                    "wait 10 minutes",
                     "back up the world",
                     f"server -mcversion {minecraft} -loader {loader} -downloadMinecraft\n",
                     "SKIP_PACK_UPDATE=1",
@@ -232,7 +235,7 @@ class ServerStartTest(unittest.TestCase):
             if request.path == "/pack.toml":
                 (self.site / "pack.toml").write_bytes(next(answers, new_pack))
 
-        self.http.before_response = choose_pack
+        self.http.answer = choose_pack
 
     def test_installs_only_the_release_whose_versions_it_checked(self):
         self.release(alpha="1")
@@ -266,9 +269,34 @@ class ServerStartTest(unittest.TestCase):
             compressed = request.headers["Accept-Encoding"] == "gzip"
             (self.site / "pack.toml").write_bytes(new_pack if compressed else old_pack)
 
-        self.http.before_response = choose_pack
+        self.http.answer = choose_pack
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-2.jar"])
+
+    def test_retries_a_pack_download_that_stalls_part_way(self):
+        self.release(alpha="1")
+        # Give up on a stalled download after 1 second. Curl uses the last --max-time.
+        curl = (self.bin / "curl").read_text()
+        self.write_command("curl", curl.replace('"$@"', '"$@" --max-time 1'))
+        pack = (self.site / "pack.toml").read_bytes()
+        retried = threading.Event()
+
+        def stall_once(request):
+            if request.path != "/pack.toml" or retried.is_set():
+                return False
+            if self.http.requested.count("/pack.toml") > 1:
+                retried.set()
+                return False
+            request.send_response(200)
+            request.send_header("Content-Length", str(len(pack)))
+            request.end_headers()
+            request.wfile.write(pack[: len(pack) // 2])
+            retried.wait(30)
+            return True
+
+        self.http.answer = stall_once
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
 
     def test_waits_until_the_console_sends_stop_or_closes(self):
         self.release("26.4.1", alpha="1")
@@ -472,16 +500,13 @@ class ServerStartTest(unittest.TestCase):
         self.assert_not_started(self.start(), "packwiz-installer.jar", "wrong SHA-256")
         self.assertEqual(self.http.requested, [])
 
-    def test_java_options_and_server_jar_are_configurable(self):
+    def test_java_options_are_configurable(self):
         self.release(alpha="1")
-        self.install_fabric(launcher="other.jar")
-        (self.server / "fabric-server-launch.jar").unlink()
-        self.write_command(
-            "java", JAVA.format(java=shutil.which("java")).replace("fabric-server-launch", "other")
-        )
-        result = self.start(JAVA_OPTIONS="-Xms1G -Xmx2G", SERVER_JAR="other.jar")
+        result = self.start(JAVA_OPTIONS="-Xms1G -Xmx2G")
         self.assert_started(result)
-        self.assertIn("server started: -Xms1G -Xmx2G -jar other.jar nogui", result.stdout)
+        self.assertIn(
+            "server started: -Xms1G -Xmx2G -jar fabric-server-launch.jar nogui", result.stdout
+        )
 
 
 def sha256(text):
