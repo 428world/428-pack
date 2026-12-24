@@ -84,7 +84,9 @@ Older files have a version in their name, such as `428-client-1.2.0+26.4.mrpack`
 
 ### Bobby's settings
 
-Bobby saves the chunks you have seen, to show them beyond the server's render distance. SMP and CMP have the same address, so by default Bobby saves both in one place and can show chunks of one server on the other. The pack installs `config/bobby.conf` with `dynamic-multi-world` turned on, which makes Bobby keep them apart.
+Bobby saves the chunks you have seen, to show them beyond the server's render distance. SMP and CMP have the same address, so by default Bobby saves both in one place and can show chunks of one server on the other. The pack installs `config/bobby.conf` with `dynamic-multi-world` turned on, which makes Bobby keep them apart in the Overworld.
+
+**In the Nether and the End, Bobby still mixes them.** It tells worlds apart by their blocks, and there both servers have the same terrain. In the distance you can see things that were built on the other server. They go away when you get close, because the server then sends the real chunks.
 
 The file replaces your own Bobby settings when you first get it, and again when a release changes it. Between those releases, your changes to it stay. If a release removes the file from the pack, your copy is deleted too, and Bobby goes back to its default settings.
 
