@@ -10,11 +10,10 @@ import re
 import shlex
 import tempfile
 import zipfile
-from collections import Counter
 from pathlib import Path
 
 import tools
-from checks.install import EXPECTED_DIR, mod_list_problems
+from checks.install import EXPECTED_DIR, content_problems
 from export_client import CLIENT, export_modrinth, export_prism
 from packs import ROOT, Pack, PackError, read_toml
 from site_under_test import Site
@@ -118,15 +117,14 @@ def prism_icon_problems(instance: Path) -> list[str]:
 
 
 def install_problems(command: list[str], game: Path, name: str) -> list[str]:
-    """Run a pre-launch command in the game's folder, and compare the mods with the expected list."""
+    """Run a pre-launch command in the game's folder, and compare the result with the expected list."""
     shipped = [path for path in game.rglob("*") if path.is_file()]
     failure = tools.run_installer(command, game, name)
     if failure:
         return [failure]
     for path in shipped:
         path.unlink()
-    expected = Counter(read_toml(EXPECTED_DIR / f"{CLIENT}.toml")["mods"])
-    return mod_list_problems(expected, game)
+    return content_problems(read_toml(EXPECTED_DIR / f"{CLIENT}.toml"), game)
 
 
 def check_versions(components: dict, pack: Pack) -> list[str]:

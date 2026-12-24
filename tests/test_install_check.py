@@ -4,7 +4,6 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -57,7 +56,7 @@ class ModListTest(unittest.TestCase):
             (Path(temporary) / "mods").mkdir()
             with zipfile.ZipFile(Path(temporary) / "mods" / filename, "w") as jar:
                 jar.writestr("fabric.mod.json", '{"id": "alpha"}')
-            return install.mod_list_problems(Counter(["alpha"]), Path(temporary))
+            return install.content_problems({"mods": ["alpha"]}, Path(temporary))
 
     def test_a_mod_that_fabric_loads_is_not_a_problem(self):
         self.assertEqual(self.problems("alpha.jar"), [])
@@ -67,8 +66,34 @@ class ModListTest(unittest.TestCase):
             with self.subTest(filename):
                 self.assertEqual(
                     self.problems(filename),
-                    [f"installed a file that is not a mod: mods/{filename}", "missing mod: alpha"],
+                    [
+                        f"installed a file that is not a mod or an expected file: mods/{filename}",
+                        "missing mod: alpha",
+                    ],
                 )
+
+
+class ExpectedFilesTest(unittest.TestCase):
+    def problems(self, expected, installed):
+        """The problems when a pack with no mods expects and installs these files."""
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in installed:
+                path = Path(temporary) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            return install.content_problems({"mods": [], "files": expected}, Path(temporary))
+
+    def test_an_expected_file_is_not_a_problem(self):
+        self.assertEqual(self.problems(["config/a.conf"], ["config/a.conf"]), [])
+
+    def test_a_missing_file_is_a_problem(self):
+        self.assertEqual(self.problems(["config/a.conf"], []), ["missing file: config/a.conf"])
+
+    def test_a_file_that_is_not_expected_is_a_problem(self):
+        self.assertEqual(
+            self.problems(["config/a.conf"], ["config/a.conf", "config/b.conf"]),
+            ["installed a file that is not a mod or an expected file: config/b.conf"],
+        )
 
 
 if __name__ == "__main__":

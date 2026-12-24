@@ -36,7 +36,7 @@ The pack includes [Axiom](https://modrinth.com/mod/axiom), which has its own lic
 2. Choose `428-client-prism.zip`. Do not unzip it. Give the instance any name you like.
 3. Launch the instance. It downloads the mods before the game starts, so the first launch takes longer.
 
-You only import the instance once. At each launch it installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds and any mods you added yourself alone.
+You only import the instance once. At each launch it installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds and any mods you added yourself alone, except for [Bobby's settings](#bobbys-settings).
 
 **When the Minecraft or loader version changes**, a window lists the old and new versions. Select **Update**. The new versions only apply from the next launch, so this launch can stop with an error about mods. If it does, launch the instance again.
 
@@ -59,7 +59,7 @@ If the update fails, for example because you are offline, select **Continue with
 
 **Without the hook, the game starts with no mods.** The file does not contain them. If your mods are missing, check steps 3 and 4.
 
-You only import the file and add the hook once. At each launch the hook installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds, worlds and any mods you added yourself alone.
+You only import the file and add the hook once. At each launch the hook installs the latest release, and removes mods that are no longer in the pack. It leaves your settings, keybinds, worlds and any mods you added yourself alone, except for [Bobby's settings](#bobbys-settings).
 
 If the update fails, for example because you are offline, a window appears. Select **Continue without updating** to play with the mods you already have. They can be older than the latest release. If only some mods fail, a window lists them instead. Select **Cancel launch**, then launch again when the connection works. Continuing can start the game with a mix of old and new mods.
 
@@ -81,6 +81,18 @@ Older files have a version in their name, such as `428-client-1.2.0+26.4.mrpack`
 1. Import the new file and add the hook, as in steps 1 to 4 of [Modrinth app](#modrinth-app), but do not launch the new instance yet.
 2. Copy `options.txt` and the `config` folder from the old instance's folder to the new one, to keep your settings and keybinds. Copy the `saves` folder too if you have singleplayer worlds. To find an instance's folder, right-click the instance and select **Open folder**. Do not copy the `mods` folder. If you added extra mods yourself, add them again in the new instance.
 3. Launch the new instance. Delete the old one only when the new one works.
+
+### Bobby's settings
+
+Bobby saves the chunks you have seen, to show them beyond the server's render distance. SMP and CMP have the same address, so by default Bobby saves both in one place and can show chunks of one server on the other. The pack installs `config/bobby.conf` with `dynamic-multi-world` turned on, which makes Bobby keep them apart in the Overworld.
+
+**In the Nether and the End, Bobby still mixes them.** It tells worlds apart by their blocks, and there both servers have the same terrain. In the distance you can see things that were built on the other server. They go away when you get close, because the server then sends the real chunks.
+
+The file replaces your own Bobby settings when you first get it, and again when a release changes it. Between those releases, your changes to it stay. If a release removes the file from the pack, your copy is deleted too, and Bobby goes back to its default settings.
+
+**If you used Bobby before you got this file, delete its old chunks once.** They can already be a mix of both servers. Close the game and delete the `.bobby` folder, which is next to `options.txt` in the instance. It only contains saved copies of chunks, not worlds, and Bobby fills it again as you play. On macOS and Linux the folder is hidden.
+
+Until you delete it, Bobby can say in chat that the world contains data from an old version of Minecraft and ask you to run `/bobby upgrade`. Do not run it on the old chunks: it can mix both servers again. If you already ran it, delete the `.bobby` folder in the same way.
 
 ## Maintaining the packs
 
@@ -153,6 +165,16 @@ packwiz remove <name>
 
 The name is the mod's file name without `.pw.toml`. Remove the mod's ID from the expected list too.
 
+### Add a config file
+
+Only add a config file when a mod's default settings cause a problem on SMP or CMP, because it replaces the settings that members have. Put it in the pack's folder at the path it has in the game's folder, such as `packs/client/config/bobby.conf`. Then:
+
+1. Run `packwiz refresh` in the pack's folder.
+2. Add the path to `files` in the pack's expected list, such as `expected/client.toml`.
+3. Tell members about it in [Installing the Client pack](#installing-the-client-pack), and in the release notes after the release is published. The notes only list mod changes by themselves.
+
+To remove a config file, delete it, run `packwiz refresh` in the pack's folder and remove its path from `files` in the expected list. Once that is released, packwiz-installer deletes the file from every member's instance, with the changes they made to it, and the mod goes back to its default settings. The same happens if you revert the change that added the file. Tell members in the release notes.
+
 ### Check your changes
 
 From the root of the repo, run:
@@ -161,7 +183,7 @@ From the root of the repo, run:
 python3 scripts/check.py
 ```
 
-This builds the site that packs are downloaded from, installs each pack from it with the real packwiz-installer, and compares the installed mods with the expected list. It also runs the unit tests of the scripts. It fails if a mod is missing, extra or optional, a shared mod or a version differs between packs, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
+This builds the site that packs are downloaded from, installs each pack from it with the real packwiz-installer, and compares the installed mods and config files with the expected list. It also runs the unit tests of the scripts. It fails if a mod is missing, extra or optional, a config file is missing or extra, a shared mod or a version differs between packs, a download fails, a hash is wrong, or an index is out of date. It does not launch Minecraft.
 
 A mod with the wrong side also counts as extra, because packwiz-installer skips it. The `side` in its file must be `both` or the side the pack is installed for.
 
@@ -178,7 +200,7 @@ The check also exports the Client pack in the two forms that members download:
 
 Neither contains mods or links to them. Both contain packwiz-installer, and the command runs it before each launch to install the mods. The check runs each command against the site it built. It fails if:
 
-- The installed mods are not the expected ones.
+- The installed mods and config files are not the expected ones.
 - A file has the wrong Minecraft or loader version.
 - The Prism instance has the wrong pack URL.
 - The `.mrpack` links to or contains a mod.
