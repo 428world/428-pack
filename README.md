@@ -357,11 +357,11 @@ Do this once for SMP and once for CMP.
 
 ### Install the Fabric server
 
-The pack does not install Minecraft or Fabric. Install exactly the versions under `[versions]` in the pack's `pack.toml`, which are also in the release notes. For Minecraft 26.4 and Fabric loader 0.20.1:
+The pack does not install Minecraft or Fabric. Install exactly the versions under `[versions]` in the pack's `pack.toml`, which are also in the release notes. For Minecraft 26.4.1 and Fabric loader 0.20.1:
 
 ```sh
 curl -fLO https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar
-java -jar fabric-installer-1.1.2.jar server -mcversion 26.4 -loader 0.20.1 -downloadMinecraft
+java -jar fabric-installer-1.1.2.jar server -mcversion 26.4.1 -loader 0.20.1 -downloadMinecraft
 ```
 
 This creates `fabric-server-launch.jar`, which the start script runs, and `server.jar`. It does not touch the world or the mods.
