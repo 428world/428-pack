@@ -110,7 +110,8 @@ class Discord(ThreadingHTTPServer):
     """One webhook, which answers like Discord does.
 
     Each entry of post_failures and delete_failures replaces the answer to one request of that kind:
-    a status, a status with headers, "disconnect", or None for the usual answer.
+    a status, a status with headers, "disconnect", or None for the usual answer. A deletion can also
+    be "deleted, then 500".
     """
 
     PATH = "/api/webhooks/428/secret-token"
@@ -168,9 +169,12 @@ class DiscordHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         discord = self.server
+        number = self.path.removeprefix(f"{discord.PATH}/messages/")
+        if discord.delete_failures[:1] == ["deleted, then 500"]:
+            discord.delete_failures[0] = 500
+            del discord.messages[number]
         if self.fails(discord.delete_failures):
             return
-        number = self.path.removeprefix(f"{discord.PATH}/messages/")
         if discord.messages.pop(number, None) is None:
             return self.answer(404, {"message": "Unknown Message", "code": 10008})
         self.answer(204)
@@ -512,6 +516,28 @@ class GitHubReleaseTest(unittest.TestCase):
                 self.discord.post_failures = [failure] * 50
                 self.assert_announcement_fails(tag, message)
                 self.assertEqual(self.discord.posts, posts)
+
+    def test_a_failed_announcement_deletes_its_messages_so_that_it_can_be_re_run(self):
+        self.discord.messages["1"] = {"content": "An earlier message"}
+        tag = self.publish_notes("\n".join(["x" * 1500] * 3))
+        self.discord.post_failures = [None, None, *[500] * 50]
+        # A deletion is retried too, also when Discord did it but the answer was lost.
+        self.discord.delete_failures = [500, None, "deleted, then 500"]
+        self.assert_announcement_fails(tag, "HTTP 500")
+        self.assertEqual(self.discord.contents(), ["An earlier message"])
+        self.discord.post_failures = []
+        self.step("announce", tag)
+        _, *contents = self.discord.contents()
+        self.assertEqual(len(contents), 3)
+        self.assertEqual("".join(contents).count("x"), 4500)
+
+    def test_says_which_messages_it_could_not_delete(self):
+        tag = self.publish_notes("\n".join(["x" * 1500] * 3))
+        self.discord.post_failures = [None, None, *[500] * 50]
+        self.discord.delete_failures = [404]  # Not the answer for a missing message.
+        result = self.assert_announcement_fails(tag, "HTTP 500", "by hand")
+        (left,) = self.discord.messages
+        self.assertIn(left, result.stderr)
 
     def assert_announcement_fails(self, tag, *messages):
         result = self.run_script("announce", tag)

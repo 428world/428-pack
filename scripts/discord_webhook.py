@@ -22,6 +22,10 @@ ATTEMPTS = 5
 LONGEST_WAIT = 60
 
 
+class UnknownMessage(PackError):
+    """The message does not exist."""
+
+
 class NoRedirects(urllib.request.HTTPRedirectHandler):
     """Makes a redirect an error. urllib would follow it with a GET, which posts nothing."""
 
@@ -43,9 +47,22 @@ class Webhook:
         self.opener = urllib.request.build_opener(NoRedirects)
 
     def post(self, text: str) -> None:
-        """Post the text without mentions or link previews, as several messages if it is long."""
-        for content in divide(text):
-            self._send(content)
+        """Post the text without mentions or link previews, as several messages if it is long.
+
+        If a message fails, delete the ones before it, so that posting again leaves no duplicates.
+        """
+        sent = []
+        try:
+            for content in divide(text):
+                sent.append(self._send(content))
+        except PackError as error:
+            left = [message for message in sent if not self._delete(message)]
+            if left:
+                raise PackError(
+                    f"{error} These messages could not be deleted, so delete them by hand before "
+                    f"trying again. Their IDs: {', '.join(left)}"
+                )
+            raise
 
     def _send(self, content: str) -> str:
         """Post one message and return its ID."""
@@ -55,7 +72,21 @@ class Webhook:
             "flags": SUPPRESS_EMBEDS,
         }
         # Without wait, Discord neither confirms the message nor returns its ID.
-        return json.loads(self._request("POST", "?wait=true", message))["id"]
+        answer = self._request("POST", "?wait=true", message)
+        try:
+            return json.loads(answer)["id"]
+        except (KeyError, TypeError, ValueError):
+            raise PackError("Discord did not confirm a message, so check if it is in the channel.")
+
+    def _delete(self, message: str) -> bool:
+        """Delete a message. Return whether it is gone."""
+        try:
+            self._request("DELETE", f"/messages/{message}")
+        except UnknownMessage:
+            pass  # An earlier attempt deleted it, but the answer was lost.
+        except PackError:
+            return False
+        return True
 
     def _request(self, method: str, path: str, body: dict | None = None) -> bytes:
         request = urllib.request.Request(
@@ -72,17 +103,27 @@ class Webhook:
             except urllib.error.HTTPError as error:
                 problem = f"Discord answered with HTTP {error.code}"
                 if error.code != 429 and error.code < 500:
-                    raise PackError(f"{problem}.")
+                    kind = UnknownMessage if is_unknown_message(error) else PackError
+                    raise kind(f"{problem}.")
                 wait = retry_after(error) or wait
             except (OSError, HTTPException) as error:
                 # Only the kind of error, because the rest can contain the URL.
                 reason = getattr(error, "reason", error)
-                problem = f"Discord could not be reached ({type(reason).__name__})"
+                reason = reason if isinstance(reason, str) else type(reason).__name__
+                problem = f"Discord could not be reached ({reason})"
             if wait > LONGEST_WAIT:
                 raise PackError(f"{problem} and asked to wait {wait:g} seconds.")
             if attempt < ATTEMPTS:
                 time.sleep(wait)
         raise PackError(f"{problem}, {ATTEMPTS} times.")
+
+
+def is_unknown_message(error: urllib.error.HTTPError) -> bool:
+    """Whether a message is missing. A missing webhook has the same HTTP status."""
+    try:
+        return json.loads(error.read())["code"] == 10008
+    except (OSError, HTTPException, KeyError, TypeError, ValueError):
+        return False
 
 
 def retry_after(error: urllib.error.HTTPError) -> float | None:
