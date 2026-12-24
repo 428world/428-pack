@@ -97,7 +97,7 @@ metafile = true
 
 [[files]]
 file = "mods/matlib.pw.toml"
-hash = "1dec1493c0eedb5bc1c46d82c0d5698684c75771108a0cb346cb86d790ba1bf0"
+hash = "efc23e9e14a8776f471830ed0187176e481f2e3d3cb340b7a935caa08c62aed4"
 metafile = true
 
 [[files]]
