@@ -90,7 +90,7 @@ def announce(tag: str) -> None:
     downloads = " - ".join(f"[{asset['name']}]({asset['url']})" for asset in release["assets"])
     webhook.post(
         f"# [428 Pack {tag}]({release['url']})\n"
-        f"{release['body'].rstrip()}\n\n"
+        f"{release['body'].rstrip()}\n"
         f"{SPACE}\n"
         f"**Downloads:** {downloads}"
     )

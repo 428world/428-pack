@@ -454,7 +454,7 @@ class GitHubReleaseTest(unittest.TestCase):
         self.assertEqual(
             message["content"],
             f"# [428 Pack v1.0.0+26.4]({pages}/tag/v1.0.0%2B26.4)\n"
-            "Nothing changed.\n\n- [`mod-1.0`](https://example.invalid/mod)\n\n\u200b\n"
+            "Nothing changed.\n\n- [`mod-1.0`](https://example.invalid/mod)\n\u200b\n"
             "**Downloads:** "
             f"[428-client-modrinth.mrpack]({pages}/download/v1.0.0%2B26.4/428-client-modrinth.mrpack)"
             f" - [428-client-prism.zip]({pages}/download/v1.0.0%2B26.4/428-client-prism.zip)",
