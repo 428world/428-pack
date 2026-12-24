@@ -7,6 +7,7 @@ not curl like tools.py, because other programs can see the arguments of curl.
 import json
 import os
 import re
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +26,9 @@ TIMEOUT_SECONDS = 10
 SPACE = "\u200b"
 ATTEMPTS = 5
 LONGEST_WAIT_SECONDS = 60
+MAYBE_POSTED = (
+    "The message may be in the channel. Look there, and delete it by hand before trying again."
+)
 
 
 class UnknownMessage(PackError):
@@ -64,6 +68,7 @@ class Webhook:
         """Post the text without mentions or link previews, as several messages if it is long.
 
         If a message fails, delete the ones before it, so that posting again leaves no duplicates.
+        The error says which messages can still be in the channel.
         """
         sent_ids = []
         try:
@@ -90,9 +95,7 @@ class Webhook:
         try:
             return json.loads(answer)["id"]
         except (KeyError, TypeError, ValueError) as error:
-            raise PackError(
-                "Discord did not confirm a message, so check if it is in the channel."
-            ) from error
+            raise PackError(f"Discord did not confirm a message. {MAYBE_POSTED}") from error
 
     def _delete(self, message_id: str) -> bool:
         """Delete a message. Return whether it is gone."""
@@ -105,6 +108,11 @@ class Webhook:
         return True
 
     def _request(self, method: str, path: str, body: dict | None = None) -> bytes:
+        """Send a request, and repeat it after a temporary failure.
+
+        A POST is only repeated if it is certain that Discord did not post the message. After a lost
+        answer, repeating it could post the message twice.
+        """
         request = urllib.request.Request(
             self.url + path,
             data=None if body is None else json.dumps(body).encode(),
@@ -121,17 +129,26 @@ class Webhook:
                 if error.code != 429 and error.code < 500:
                     kind = UnknownMessage if is_unknown_message(error) else PackError
                     raise kind(f"{problem}.") from error
+                if method == "POST" and error.code != 429:
+                    raise PackError(f"{problem}. {MAYBE_POSTED}") from error
                 wait = retry_after(error) or wait
             except (OSError, HTTPException) as error:
                 # Only the kind of error, because the rest can contain the URL.
                 reason = getattr(error, "reason", error)
                 reason = reason if isinstance(reason, str) else type(reason).__name__
-                problem = f"Discord could not be reached ({reason})"
+                problem = f"The connection to Discord failed ({reason})"
+                if method == "POST" and not never_connected(error):
+                    raise PackError(f"{problem}. {MAYBE_POSTED}") from error
             if wait > LONGEST_WAIT_SECONDS:
                 raise PackError(f"{problem} and asked to wait {wait:g} seconds.")
             if attempt < ATTEMPTS:
                 time.sleep(wait)
         raise PackError(f"{problem}, {ATTEMPTS} times.")
+
+
+def never_connected(error: Exception) -> bool:
+    """Whether the request failed before anything was sent. A timeout does not tell."""
+    return isinstance(getattr(error, "reason", None), (ConnectionRefusedError, socket.gaierror))
 
 
 def is_unknown_message(error: urllib.error.HTTPError) -> bool:

@@ -12,6 +12,7 @@ A local HTTP server stands in for Discord. The script's waits are written to a f
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -116,7 +117,8 @@ class Discord(ThreadingHTTPServer):
 
     Each entry of post_failures and delete_failures replaces the answer to one request of that kind:
     a status, a status with headers, "disconnect", or None for the usual answer. A deletion can also
-    be "deleted, then 500".
+    be "deleted, then 500". With stores_failed_posts, a message is in the channel even if the answer
+    to its request is replaced.
     """
 
     PATH = "/api/v10/webhooks/428/secret-token"
@@ -130,6 +132,7 @@ class Discord(ThreadingHTTPServer):
         self.posts = 0
         self.post_failures = []
         self.delete_failures = []
+        self.stores_failed_posts = False
 
     def contents(self):
         return [message["content"] for message in self.messages.values()]
@@ -160,6 +163,9 @@ class DiscordHandler(BaseHTTPRequestHandler):
         discord, url = self.server, urlsplit(self.path)
         message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         discord.posts += 1
+        number = str(1000 + discord.posts)
+        if discord.stores_failed_posts and discord.post_failures[:1] not in ([], [None]):
+            discord.messages[number] = message
         if self.fails(discord.post_failures):
             return
         if self.headers["User-Agent"].startswith("Python-urllib"):
@@ -168,7 +174,6 @@ class DiscordHandler(BaseHTTPRequestHandler):
             return self.answer(404, {"message": "Unknown Webhook", "code": 10015})
         if not 0 < len(message["content"].strip()) <= 2000:
             return self.answer(400, {"message": "Invalid Form Body", "code": 50035})
-        number = str(1000 + discord.posts)
         discord.messages[number] = message
         if parse_qs(url.query).get("wait") != ["true"]:
             return self.answer(204)
@@ -533,10 +538,8 @@ class GitHubReleaseTest(unittest.TestCase):
         tag = self.publish_notes("Notes")
         for failure, waits in (
             ((429, {"Retry-After": "2.5"}), [2.5]),
-            ((503, {"Retry-After": "7"}), [7]),
             ((429, {"Retry-After": "soon"}), [1]),
-            (500, [1]),
-            ("disconnect", [1]),
+            (429, [1]),
         ):
             with self.subTest(failure):
                 self.discord.messages.clear()
@@ -546,11 +549,26 @@ class GitHubReleaseTest(unittest.TestCase):
                 self.assertEqual(len(self.discord.messages), 1)
                 self.assertEqual(self.waits(), waits)
 
+    def test_does_not_repeat_a_message_that_may_be_in_the_channel(self):
+        tag = self.publish_notes("\n".join(["x" * 1500] * 3))
+        self.discord.stores_failed_posts = True
+        for failure, problem in (
+            (504, "HTTP 504"),
+            ((503, {"Retry-After": "7"}), "HTTP 503"),
+            ("disconnect", "RemoteDisconnected"),
+        ):
+            with self.subTest(failure):
+                self.discord.messages.clear()
+                self.discord.post_failures = [None, failure]
+                self.assert_announcement_fails(tag, problem, "may be in the channel", "by hand")
+                # Only the message with the lost answer is left, once.
+                self.assertEqual(len(self.discord.messages), 1)
+                self.assertEqual(self.waits(), [])
+
     def test_stops_after_a_limited_number_of_retries(self):
         tag = self.publish_notes("Notes")
         for failure, message, posts in (
-            (500, "HTTP 500", 5),
-            ("disconnect", "RemoteDisconnected", 5),
+            (429, "HTTP 429", 5),
             ((429, {"Retry-After": "3600"}), "3600 seconds", 1),
             (404, "HTTP 404", 1),
             ((302, {"Location": self.webhook}), "HTTP 302", 1),
@@ -561,13 +579,23 @@ class GitHubReleaseTest(unittest.TestCase):
                 self.assert_announcement_fails(tag, message)
                 self.assertEqual(self.discord.posts, posts)
 
+    def test_retries_when_it_cannot_connect(self):
+        with socket.socket() as closed:  # Nothing listens on its port, so connections are refused.
+            closed.bind(("127.0.0.1", 0))
+            port = closed.getsockname()[1]
+        self.webhook = f"http://127.0.0.1:{port}/api/webhooks/428/secret-token"
+        tag = self.publish_notes("Notes")
+        result = self.assert_announcement_fails(tag, "ConnectionRefusedError")
+        self.assertEqual(self.waits(), [1, 2, 4, 8])
+        self.assertNotIn("may be in the channel", result.stderr)
+
     def test_a_failed_announcement_deletes_its_messages_so_that_it_can_be_re_run(self):
         self.discord.messages["1"] = {"content": "An earlier message"}
         tag = self.publish_notes("\n".join(["x" * 1500] * 3))
-        self.discord.post_failures = [None, None, *[500] * 50]
+        self.discord.post_failures = [None, None, 400]
         # A deletion is retried too, also when Discord did it but the answer was lost.
         self.discord.delete_failures = [500, None, "deleted, then 500"]
-        self.assert_announcement_fails(tag, "HTTP 500")
+        self.assert_announcement_fails(tag, "HTTP 400")
         self.assertEqual(self.discord.contents(), ["An earlier message"])
         self.discord.post_failures = []
         self.step("announce", tag)
@@ -577,9 +605,9 @@ class GitHubReleaseTest(unittest.TestCase):
 
     def test_says_which_messages_it_could_not_delete(self):
         tag = self.publish_notes("\n".join(["x" * 1500] * 3))
-        self.discord.post_failures = [None, None, *[500] * 50]
+        self.discord.post_failures = [None, None, 400]
         self.discord.delete_failures = [404]  # Not the answer for a missing message.
-        result = self.assert_announcement_fails(tag, "HTTP 500", "by hand")
+        result = self.assert_announcement_fails(tag, "HTTP 400", "by hand")
         (left,) = self.discord.messages
         self.assertIn(left, result.stderr)
 

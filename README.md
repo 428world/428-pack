@@ -290,7 +290,7 @@ If a step from 2 to 4 failed, for example during a GitHub outage, select **Re-ru
 
 **If a newer version was published since the failure, or is live on the site, do not re-run the failed release.** The workflow would stop. Delete the draft of the failed release. If the newer version lacks changes that you need, release them under a new, higher version.
 
-**If only the announcement failed, the release is published and live.** Select **Re-run failed jobs**, which repeats only the announcement. Unlike the other jobs, it replaces nothing, so you can re-run it even after a newer release, for up to 30 days. A failed announcement deletes the messages it already sent. If the log lists messages that it could not delete, or the job was stopped halfway, delete them by hand in Discord first.
+**If only the announcement failed, the release is published and live.** Select **Re-run failed jobs**, which repeats only the announcement. Unlike the other jobs, it replaces nothing, so you can re-run it even after a newer release, for up to 30 days. A failed announcement deletes the messages it already sent. Before you re-run it, read the end of its log. If it says that a message may be in the channel, or lists messages that it could not delete, look in Discord and delete them by hand. Do the same if the job was stopped halfway.
 
 To undo a release, release the older mods under a new, higher version.
 
