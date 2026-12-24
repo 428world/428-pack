@@ -1,13 +1,13 @@
 name = "MatLib"
-filename = "matlib-1.0.2.1+26.4-fabric.jar"
+filename = "matlib-1.0.3+26.4-fabric.jar"
 side = "both"
 
 [download]
-url = "https://cdn.modrinth.com/data/gnefBeV1/versions/EwNjSUKG/matlib-1.0.2.1%2B26.4-fabric.jar"
+url = "https://cdn.modrinth.com/data/gnefBeV1/versions/FZfOPOuk/matlib-1.0.3%2B26.4-fabric.jar"
 hash-format = "sha512"
-hash = "264f033e711d17669cad9f2aa9799980ec9eac0809ce5455e3ef78e1c55b241d75563eb6b9d5b122c964211ff991f92bd2f15d38526487f3a1bde6eb2f896cbd"
+hash = "d4eda05aa16922b77f7b304a65f1a88ee3133d916a5196c2da0ccbe3f3a52e9f4336a8fab34eee8f98bcb5323b621c9450c8fc3866deee86a71c004f7a982019"
 
 [update]
 [update.modrinth]
 mod-id = "gnefBeV1"
-version = "EwNjSUKG"
+version = "FZfOPOuk"
