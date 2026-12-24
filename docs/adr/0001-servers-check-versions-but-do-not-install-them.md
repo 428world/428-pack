@@ -11,4 +11,4 @@ A Release can need another Minecraft or Fabric loader version than SMP or CMP ha
 ## Consequences
 
 - After such a Release, SMP or CMP stays down from its next restart, even after a crash, until an operator acts. `SKIP_PACK_UPDATE` still starts the installed mods, without comparing versions.
-- GitHub Pages can serve the old and the new Release side by side for about 10 minutes. The start script therefore gives packwiz-installer the same `pack.toml` that it checked, through a small local web server, instead of letting it download another copy. In those minutes a start can still use the old Release, or fail without changing any mods.
+- GitHub Pages can serve the old and the new Release side by side for about 10 minutes. The start script therefore gives packwiz-installer the same `pack.toml` that it checked, through a small local web server, instead of letting it download another copy. This is worth the extra code, because the wrong mods could otherwise start on the real world. In those minutes a start can still use the old Release, or fail. If it fails after it changed some mods, the server stays down until an install finishes.

@@ -93,13 +93,14 @@ leftover_mods() {
 
 # Returns only if the server has the versions that the pack needs. If not, it waits for the operator,
 # because Docker would restart the container again and again if it exited.
+# Sets pack_toml to the contents of the pack.toml that it checked.
 check_versions() {
     # GitHub Pages caches the compressed files separately, and packwiz-installer asks for those.
-    pack=$(curl -fsSL --compressed -H "Accept-Encoding: gzip" \
+    pack_toml=$(curl -fsSL --compressed -H "Accept-Encoding: gzip" \
         --retry 3 --connect-timeout 10 --max-time 60 "$PACK_URL") ||
         stop "could not install the pack, because $PACK_URL could not be downloaded"
     # The loader version is from the classpath, because the libraries folder can also hold older loaders.
-    versions=$(printf '%s\n' "$pack" | python3 -I -c '
+    versions=$(printf '%s\n' "$pack_toml" | python3 -I -c '
 import json, re, sys, tomllib, zipfile
 def read(jar, file, find_version):
     try:
@@ -133,18 +134,18 @@ EOF
 }
 
 # Runs the packwiz-installer command in the arguments on the pack.toml that check_versions read.
-# Another download could return another release, because GitHub Pages caches files for 10 minutes.
+# Another download could return another release, because GitHub Pages caches files for about 10 minutes.
 # The installer accepts no other files than those that this pack.toml has the checksums of.
 install_checked_pack() {
     python3 -I -c '
 import http.server, os, subprocess, sys, threading, urllib.parse
-pack_url, pack, *command = sys.argv[1:]
+pack_url, pack_toml, *command = sys.argv[1:]
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/pack.toml":
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(os.fsencode(pack))
+            self.wfile.write(os.fsencode(pack_toml))
         else:
             self.send_response(302)
             self.send_header("Location", urllib.parse.urljoin(pack_url, "." + self.path))
@@ -154,7 +155,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/pack.toml"
-sys.exit(subprocess.run([*command, url]).returncode)' "$PACK_URL" "$pack" "$@"
+sys.exit(subprocess.run([*command, url]).returncode)' "$PACK_URL" "$pack_toml" "$@"
 }
 
 install_pack() {

@@ -391,11 +391,11 @@ If both are set, `FABRIC_PROXY_SECRET` wins and the file is not read. To switch 
 
 ### If SMP or CMP does not start
 
-If the console says `Waiting for !!MCDR server stop`, the server does not have the versions that the pack needs. [Install them](#install-the-fabric-server).
+If the console says `Waiting for !!MCDR server stop`, the server does not have the versions that the pack needs. [Install them](#install-the-fabric-server). But if a release was published in the last 10 minutes and the needed versions are older than the installed ones, do not go back to them: GitHub is still serving the old release. Enter `!!MCDR server stop`, wait, then enter `!!MCDR server start`.
 
 If the pack cannot be installed, the script does not start the Minecraft server. The MCDReforged console shows the reason, then `[start.sh] Server not started`. MCDReforged then exits, and so does the container, so read the console with `docker logs <container>`. If the container's restart policy is `always` or `unless-stopped`, Docker keeps trying until the pack can be installed.
 
-If the reason is `Your index file hash is invalid!` and a release was published in the last 10 minutes, GitHub is still serving a mix of the old and the new release. No mods were changed. Wait, then start again.
+If the reason is `Your index file hash is invalid!` or `Invalid mod file hash`, and a release was published in the last 10 minutes, GitHub is still serving a mix of the old and the new release. Wait, then start again.
 
 To start with the mods that are already installed, for example during a GitHub outage or until you can install new versions, add this to `environment` in `config.yml`:
 

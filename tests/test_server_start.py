@@ -224,8 +224,8 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-2.jar"])
 
-    def answer_once_with(self, old_pack, new_pack):
-        """Serve an old pack.toml once, as GitHub Pages can for some minutes after a release."""
+    def serve_old_pack_once(self, old_pack, new_pack):
+        """Serve an old pack.toml once and then the new one, as GitHub Pages can for some minutes after a release."""
         answers = iter([old_pack])
 
         def choose_pack(request):
@@ -243,12 +243,12 @@ class ServerStartTest(unittest.TestCase):
         self.release("26.4.1", alpha="3")
         new_pack = (self.site / "pack.toml").read_bytes()
 
-        self.answer_once_with(installed_pack, new_pack)
+        self.serve_old_pack_once(installed_pack, new_pack)
         self.assert_started(self.start())
         self.assertEqual(self.installed(), ["alpha-1.jar"])
 
         # The files of this release are gone, so it cannot be installed.
-        self.answer_once_with(missed_pack, new_pack)
+        self.serve_old_pack_once(missed_pack, new_pack)
         self.assert_not_started(self.start(), "could not install the pack", "SKIP_PACK_UPDATE=1")
         self.assertEqual(self.installed(), ["alpha-1.jar"])
 
