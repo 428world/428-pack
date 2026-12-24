@@ -13,6 +13,7 @@ from http.client import HTTPException
 
 from packs import PackError
 
+API_VERSION = "v10"
 # Discord can reject the default one of urllib.
 USER_AGENT = "release-announcer/1.0"
 SUPPRESS_EMBEDS = 1 << 2
@@ -44,9 +45,15 @@ class Webhook:
         if not url:
             raise PackError("DISCORD_WEBHOOK_URL is missing or empty. Set it to the webhook's URL.")
         # The errors of urllib can contain a URL that it does not understand.
-        if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/._-]+", url):
+        parts = re.fullmatch(
+            r"(https?://[A-Za-z0-9.-]+(?::[0-9]+)?/api)(?:/v[0-9]+)?(/webhooks/[0-9]+/[\w-]+)",
+            url,
+            re.ASCII,
+        )
+        if not parts:
             raise PackError("DISCORD_WEBHOOK_URL is not the URL of a webhook.")
-        self.url = url
+        # Discord shows the URL without a version, which means v6. Its Retry-After is in milliseconds.
+        self.url = f"{parts[1]}/{API_VERSION}{parts[2]}"
         self.opener = urllib.request.build_opener(NoRedirects)
 
     def post(self, text: str) -> None:

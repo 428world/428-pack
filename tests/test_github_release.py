@@ -119,11 +119,13 @@ class Discord(ThreadingHTTPServer):
     be "deleted, then 500".
     """
 
-    PATH = "/api/webhooks/428/secret-token"
+    PATH = "/api/v10/webhooks/428/secret-token"
 
     def __init__(self):
         super().__init__(("127.0.0.1", 0), DiscordHandler)
-        self.url = f"http://127.0.0.1:{self.server_port}{self.PATH}"
+        self.host = f"http://127.0.0.1:{self.server_port}"
+        # Without a version, as Discord shows it. Those paths are v6, with other Retry-After units.
+        self.url = f"{self.host}/api/webhooks/428/secret-token"
         self.messages = {}  # What the channel shows, by ID.
         self.posts = 0
         self.post_failures = []
@@ -459,6 +461,15 @@ class GitHubReleaseTest(unittest.TestCase):
         )
         self.assertEqual(message["allowed_mentions"], {"parse": []})
         self.assertEqual(message["flags"], 1 << 2)  # SUPPRESS_EMBEDS
+
+    def test_always_uses_the_same_version_of_the_discord_api(self):
+        tag = self.publish_notes("Notes")
+        for path in ("/api/webhooks", "/api/v6/webhooks", "/api/v10/webhooks"):
+            with self.subTest(path):
+                self.discord.messages.clear()
+                self.webhook = f"{self.discord.host}{path}/428/secret-token"
+                self.step("announce", tag)
+                self.assertEqual(len(self.discord.messages), 1)
 
     def test_does_not_announce_a_draft_or_missing_release(self):
         tag = self.publish_notes("Notes", draft=True)
