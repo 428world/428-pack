@@ -459,6 +459,28 @@ class GitHubReleaseTest(unittest.TestCase):
                 self.assert_stops(result, "DISCORD_WEBHOOK_URL is not the URL of a webhook")
                 self.assertNotIn("secret-token", result.stdout + result.stderr)
 
+    def test_divides_a_long_announcement_between_lines(self):
+        lines = [f"- Mod {n} `old` → [`new`](https://example.invalid/{n})" for n in range(100)]
+        self.step("announce", self.publish_notes("\n".join(lines)))
+        contents = self.discord.contents()
+        self.assertGreater(len(contents), 2)
+        self.assertLessEqual(max(map(len, contents)), 2000)
+        title, *notes, downloads = "\n".join(contents).split("\n")
+        self.assertTrue(title.startswith("# [428 Pack v1.0.0+26.4]"))
+        self.assertEqual([line for line in notes if line], lines)
+        self.assertTrue(downloads.startswith("Downloads: "))
+        for message in self.discord.messages.values():
+            self.assertEqual((message["allowed_mentions"], message["flags"]), ({"parse": []}, 4))
+
+    def test_divides_inside_a_line_only_when_the_line_is_too_long(self):
+        exact, too_long = "a" * 2000, "b" * 1999 + "c" * 1999 + "d" * 500
+        self.step("announce", self.publish_notes(f"{exact}\n\n{too_long}\nshort"))
+        contents = self.discord.contents()
+        self.assertEqual(contents[1], exact)
+        self.assertEqual("".join(contents[2:4]), too_long[:4000])
+        self.assertTrue(contents[4].startswith(too_long[4000:] + "\nshort\n"))
+        self.assertEqual(len(contents), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

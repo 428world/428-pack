@@ -13,6 +13,7 @@ from packs import PackError
 # Discord can reject the default one of urllib.
 USER_AGENT = "release-announcer/1.0"
 SUPPRESS_EMBEDS = 1 << 2
+MESSAGE_LIMIT = 2000  # Characters.
 TIMEOUT = 10  # Seconds.
 
 
@@ -29,8 +30,9 @@ class Webhook:
         self.url = url
 
     def post(self, text: str) -> None:
-        """Post the text without mentions or link previews."""
-        self._send(text)
+        """Post the text without mentions or link previews, as several messages if it is long."""
+        for content in divide(text):
+            self._send(content)
 
     def _send(self, content: str) -> str:
         """Post one message and return its ID."""
@@ -51,3 +53,21 @@ class Webhook:
         )
         with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             return response.read()
+
+
+def divide(text: str) -> list[str]:
+    """Divide the text into messages between lines, or inside a line that is too long for one."""
+    messages = []
+    message = ""
+    for line in text.split("\n"):
+        longer = f"{message}\n{line}" if message else line
+        if len(longer) <= MESSAGE_LIMIT:
+            message = longer
+            continue
+        messages.append(message)
+        while len(line) > MESSAGE_LIMIT:
+            messages.append(line[:MESSAGE_LIMIT])
+            line = line[MESSAGE_LIMIT:]
+        message = line
+    # Discord rejects a message without visible text.
+    return [message for message in [*messages, message] if message.strip()]
