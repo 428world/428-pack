@@ -11,6 +11,7 @@
 #                     has changed only some of the mods.
 set -eu
 
+server_jar=${SERVER_JAR:-fabric-server-launch.jar}
 tools=.packwiz
 github=https://github.com/packwiz
 # The mods as they were before an install that has not succeeded yet.
@@ -24,6 +25,12 @@ say() {
 
 stop() {
     say "Server not started: $*"
+    explain_skip
+    exit 1
+}
+
+# Says if SKIP_PACK_UPDATE can start the server. Forgets a failed install that changed no mods.
+explain_skip() {
     if half_installed; then
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
@@ -34,7 +41,6 @@ stop() {
         rm -f "$mods_before"
         say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
     fi
-    exit 1
 }
 
 # -L: a mod can be a symlink, and so can the mods folder.
@@ -88,6 +94,45 @@ leftover_mods() {
     done
 }
 
+# Returns only if the server has the versions that the pack needs. If not, it waits for the operator,
+# because Docker would restart the container again and again if it exited.
+check_versions() {
+    pack=$(curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 "$PACK_URL") ||
+        stop "could not install the pack, because $PACK_URL could not be downloaded"
+    # The loader version is from the classpath, because the libraries folder can also hold older loaders.
+    versions=$(printf '%s\n' "$pack" | python3 -I -c '
+import json, re, sys, tomllib, zipfile
+def read(jar, file, find_version):
+    try:
+        return find_version(zipfile.ZipFile(jar).read(file).decode())
+    except Exception:
+        return "(could not be read)"
+needed = tomllib.load(sys.stdin.buffer)["versions"]
+print(needed["minecraft"], needed["fabric"])
+minecraft = read("server.jar", "version.json", lambda text: json.loads(text)["id"])
+# A manifest wraps long lines: the next line continues after a space.
+loader = read(sys.argv[1], "META-INF/MANIFEST.MF", lambda text: re.search(
+    r"Class-Path:.*/fabric-loader/([^/]+)/", re.sub(r"\r?\n ", "", text))[1])
+print(f"Minecraft {minecraft} and Fabric loader {loader}")' "$server_jar") ||
+        stop "could not read the Minecraft and loader versions in $PACK_URL"
+    { read -r minecraft loader && read -r installed; } <<EOF
+$versions
+EOF
+    needed="Minecraft $minecraft and Fabric loader $loader"
+    [ "$installed" != "$needed" ] || return 0
+    say "Server not started: the pack needs $needed."
+    say "Installed: $installed."
+    explain_skip
+    say "To install the needed versions, enter !!MCDR server stop and back up the world."
+    say "Then run this in the server folder, and enter !!MCDR server start:"
+    # Keep the fabric-installer version the same as in the README.
+    say "  java -jar fabric-installer-1.1.2.jar server -mcversion $minecraft -loader $loader -downloadMinecraft"
+    say "No mods were changed. Waiting for !!MCDR server stop."
+    # MCDReforged sends "stop". The loop also ends when the console closes.
+    while read -r line && [ "${line%"$(printf '\r')"}" != stop ]; do :; done
+    exit 0
+}
+
 install_pack() {
     [ -n "${PACK_URL:-}" ] || stop "PACK_URL is not set"
     # Keep these the same as in scripts/tools.py.
@@ -95,6 +140,7 @@ install_pack() {
         c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598
     fetch "$github/packwiz-installer-bootstrap/releases/download/v0.0.3/packwiz-installer-bootstrap.jar" \
         a8fbb24dc604278e97f4688e82d3d91a318b98efc08d5dbfcbcbcab6443d116c
+    check_versions
     say "Installing the pack from $PACK_URL"
     # A record that is already there is from an earlier failure, when the mods were last complete.
     [ -f "$mods_before" ] || list_mods >"$mods_before"
@@ -126,4 +172,4 @@ fi
 
 # exec: the server replaces this script, so it gets the console and any signals directly.
 # shellcheck disable=SC2086 # JAVA_OPTIONS holds several options.
-exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} -jar "${SERVER_JAR:-fabric-server-launch.jar}" nogui
+exec java ${JAVA_OPTIONS:--Xms4G -Xmx4G} -jar "$server_jar" nogui

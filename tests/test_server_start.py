@@ -1,11 +1,12 @@
 """Runs server/start.sh with the real packwiz-installer, against a small pack served locally.
 
 Only the Minecraft server is replaced, by a script that echoes its console until "stop".
-Downloads by curl always fail, so the script must accept the tools that the check has pinned.
+Curl can reach only that pack, so the script must accept the tools that the check has pinned.
 """
 
 import functools
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -35,6 +37,9 @@ esac
 exec "{java}" "$@"
 """
 CURL = """#!/bin/sh
+case " $* " in
+*" http://127.0.0.1:"*) exec "{curl}" "$@" ;;
+esac
 echo "curl: no network in tests" >&2
 exit 6
 """
@@ -70,7 +75,8 @@ class ServerStartTest(unittest.TestCase):
         for path in (self.site, self.server, self.bin):
             path.mkdir()
         self.write_command("java", JAVA.format(java=shutil.which("java")))
-        self.write_command("curl", CURL)
+        self.write_command("curl", CURL.format(curl=shutil.which("curl")))
+        self.install_fabric()
         for tool in (tools.INSTALLER, tools.BOOTSTRAP):
             jar = tools.download(tool)
             (self.server / ".packwiz").mkdir(exist_ok=True)
@@ -89,8 +95,22 @@ class ServerStartTest(unittest.TestCase):
         path.write_text(text)
         path.chmod(0o755)
 
-    def release(self, **mods):
-        """Serve a pack with these mods, given as name=contents."""
+    def install_fabric(self, minecraft="26.4", loader="0.20.1", launcher="fabric-server-launch.jar"):
+        """Write the parts of the server's JARs that hold the versions."""
+        with zipfile.ZipFile(self.server / "server.jar", "w") as jar:
+            jar.writestr("version.json", json.dumps({"id": minecraft}))
+        mixin = "0.17.5+mixin.0.8.7"
+        classpath = (
+            f"Class-Path: libraries/net/fabricmc/sponge-mixin/{mixin}/sponge-mixin-{mixin}.jar "
+            f"libraries/net/fabricmc/fabric-loader/{loader}/fabric-loader-{loader}.jar"
+        )
+        # Java wraps manifest lines at 72 bytes. Here that splits the loader version.
+        lines = [classpath[:72], *(classpath[i : i + 71] for i in range(72, len(classpath), 71))]
+        with zipfile.ZipFile(self.server / launcher, "w") as jar:
+            jar.writestr("META-INF/MANIFEST.MF", "\r\n ".join(lines) + "\r\n")
+
+    def release(self, minecraft="26.4", loader="0.20.1", **mods):
+        """Serve a pack for these versions with these mods, given as name=contents."""
         shutil.rmtree(self.site)
         (self.site / "mods").mkdir(parents=True)
         index = 'hash-format = "sha256"\n'
@@ -110,10 +130,10 @@ class ServerStartTest(unittest.TestCase):
         (self.site / "pack.toml").write_text(
             'name = "Test"\nversion = "1.0.0"\npack-format = "packwiz:1.1.0"\n'
             f'[index]\nfile = "index.toml"\nhash-format = "sha256"\nhash = "{sha256(index)}"\n'
-            '[versions]\nminecraft = "26.4"\n'
+            f'[versions]\nfabric = "{loader}"\nminecraft = "{minecraft}"\n'
         )
 
-    def start(self, console="stop\n", **settings):
+    def start(self, console="stop\n", close_console=True, timeout=120, **settings):
         self.http.requested.clear()
         environment = {
             # Settings of whoever runs the tests must not reach the script.
@@ -122,16 +142,28 @@ class ServerStartTest(unittest.TestCase):
             "PACK_URL": f"{self.url}/pack.toml",
             **settings,
         }
-        return subprocess.run(
-            ["sh", str(ROOT / "server" / "start.sh")],
-            cwd=self.server,
-            env=environment,
-            input=console,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=120,
-        )
+        read_end, write_end = os.pipe()
+        with open(read_end) as script_console, open(write_end, "w") as operator_console:
+            operator_console.write(console)
+            operator_console.flush()
+            if close_console:
+                operator_console.close()
+            return subprocess.run(
+                ["sh", str(ROOT / "server" / "start.sh")],
+                cwd=self.server,
+                env=environment,
+                stdin=script_console,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=timeout,
+            )
+
+    def assert_waited(self, result, *messages):
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("server started", result.stdout)
+        for message in ("Waiting", *messages):
+            self.assertIn(message, result.stdout)
 
     def installed(self):
         return sorted(path.name for path in (self.server / "mods").glob("*"))
@@ -164,7 +196,59 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start())
         self.assertIn("/alpha-1.jar", self.http.requested)
         self.assert_started(self.start())
-        self.assertEqual(self.http.requested, ["/pack.toml"])
+        self.assertEqual(self.http.requested, ["/pack.toml", "/pack.toml"])
+
+    def test_waits_for_the_versions_that_the_pack_needs_before_it_changes_mods(self):
+        self.release(alpha="1")
+        self.assert_started(self.start())
+        for minecraft, loader in (
+            ("26.4.1", "0.20.1"),
+            ("26.3", "0.20.1"),
+            ("26.4", "0.20.2"),
+            ("26.4", "0.19.9"),
+        ):
+            with self.subTest(minecraft=minecraft, loader=loader):
+                self.release(minecraft, loader, alpha="2")
+                self.assert_waited(
+                    self.start(),
+                    f"needs Minecraft {minecraft} and Fabric loader {loader}.\n",
+                    "Installed: Minecraft 26.4 and Fabric loader 0.20.1.\n",
+                    "back up the world",
+                    f"server -mcversion {minecraft} -loader {loader} -downloadMinecraft\n",
+                    "SKIP_PACK_UPDATE=1",
+                )
+                self.assertEqual(self.installed(), ["alpha-1.jar"])
+        self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
+        self.assertEqual(self.installed(), ["alpha-1.jar"])
+        self.install_fabric(minecraft, loader)
+        self.assert_started(self.start())
+        self.assertEqual(self.installed(), ["alpha-2.jar"])
+
+    def test_waits_until_the_console_sends_stop_or_closes(self):
+        self.release("26.4.1", alpha="1")
+        with self.assertRaises(subprocess.TimeoutExpired) as waiting:
+            self.start("list\n\nstop now\n", close_console=False, timeout=5)
+        self.assertIn(b"Waiting", waiting.exception.output)
+        for console in ("list\nstop\n", "stop\r\n"):
+            with self.subTest(console=console):
+                self.assert_waited(self.start(console, close_console=False, timeout=30))
+        self.assert_waited(self.start(console=""))
+
+    def test_waits_when_the_installed_versions_cannot_be_read(self):
+        self.release(alpha="1")
+        for jar, message in (
+            ("server.jar", "Minecraft (could not be read) and Fabric loader 0.20.1"),
+            ("fabric-server-launch.jar", "Minecraft 26.4 and Fabric loader (could not be read)"),
+        ):
+            with self.subTest(jar=jar):
+                self.install_fabric()
+                (self.server / jar).write_text("not a JAR")
+                self.assert_waited(self.start(), message, "-mcversion 26.4 -loader 0.20.1")
+                (self.server / jar).unlink()
+                result = self.start()
+                self.assert_waited(result, message, "no installed pack")
+                self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        self.assertEqual(self.installed(), [])
 
     def assert_not_started(self, result, *messages):
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -182,6 +266,11 @@ class ServerStartTest(unittest.TestCase):
         self.assert_started(self.start(SKIP_PACK_UPDATE="1"))
         self.assertEqual(self.http.requested, [])
         self.assertEqual(self.installed(), ["alpha-1.jar"])
+
+    def test_does_not_start_when_the_pack_names_no_versions(self):
+        self.release()
+        (self.site / "pack.toml").write_text('name = "Test"\n')
+        self.assert_not_started(self.start(), "could not read the Minecraft and loader versions")
 
     def test_does_not_start_after_a_failed_mod_download_and_completes_it_next_time(self):
         self.release(alpha="1", beta="1")
@@ -212,6 +301,12 @@ class ServerStartTest(unittest.TestCase):
         self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix", "backup")
         # Docker may retry the install many times before anyone sets SKIP_PACK_UPDATE.
         self.assert_not_started(self.start(), "mix")
+        # A wait for other versions must keep the record of the failed install.
+        self.install_fabric("26.3")
+        result = self.start()
+        self.assert_waited(result, "mix", "backup")
+        self.assertNotIn("set SKIP_PACK_UPDATE=1", result.stdout)
+        self.install_fabric()
         self.assert_not_started(self.start(SKIP_PACK_UPDATE="1"), "mix")
         (self.site / "away").rename(self.site / "beta-2.jar")
         self.assert_started(self.start())
@@ -335,6 +430,8 @@ class ServerStartTest(unittest.TestCase):
 
     def test_java_options_and_server_jar_are_configurable(self):
         self.release(alpha="1")
+        self.install_fabric(launcher="other.jar")
+        (self.server / "fabric-server-launch.jar").unlink()
         self.write_command(
             "java", JAVA.format(java=shutil.which("java")).replace("fabric-server-launch", "other")
         )
