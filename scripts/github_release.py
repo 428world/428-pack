@@ -90,7 +90,7 @@ def announce(tag: str) -> None:
     webhook.post(
         f"# [428 Pack {tag}]({release['url']})\n"
         f"{release['body'].rstrip()}\n\n"
-        f"Downloads: {downloads}"
+        f"**Downloads:** {downloads}"
     )
 
 
