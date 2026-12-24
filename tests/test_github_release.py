@@ -487,8 +487,12 @@ class GitHubReleaseTest(unittest.TestCase):
         for self.webhook in (
             "secret-token",
             "http://[secret-token",
-            "https://discord.invalid/api/secret-token?thread_id=1",
-            "https://discord.invalid/api/secret-token é",
+            "https://discord.invalid/api/secret-token",
+            "https://discord.invalid/api/webhooks/428/secret-token?thread_id=1",
+            "https://discord.invalid/api/webhooks/428/secret-token é",
+            "http://a..b/w/secret-token",
+            "http://a..b/api/webhooks/428/secret-token",
+            f"http://{'a' * 64}.invalid/api/webhooks/428/secret-token",
         ):
             with self.subTest(self.webhook):
                 result = self.run_script("announce", tag)

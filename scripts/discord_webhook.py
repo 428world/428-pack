@@ -45,8 +45,9 @@ class Webhook:
         if not url:
             raise PackError("DISCORD_WEBHOOK_URL is missing or empty. Set it to the webhook's URL.")
         # The errors of urllib can contain a URL that it does not understand.
+        label = "[A-Za-z0-9-]{1,63}"  # A part of the host. Python cannot encode other lengths.
         parts = re.fullmatch(
-            r"(https?://[A-Za-z0-9.-]+(?::[0-9]+)?/api)(?:/v[0-9]+)?(/webhooks/[0-9]+/[\w-]+)",
+            rf"(https?://{label}(?:\.{label})*(?::[0-9]+)?/api)(?:/v[0-9]+)?(/webhooks/[0-9]+/[\w-]+)",
             url,
             re.ASCII,
         )
