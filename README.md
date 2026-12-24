@@ -86,9 +86,11 @@ Older files have a version in their name, such as `428-client-1.2.0+26.4.mrpack`
 
 Bobby saves the chunks you have seen, to show them beyond the server's render distance. SMP and CMP have the same address, so by default Bobby saves both in one place and can show chunks of one server on the other. The pack installs `config/bobby.conf` with `dynamic-multi-world` turned on, which makes Bobby keep them apart.
 
-The file replaces your own Bobby settings when you first get it, and again when a release changes it. Between those releases, your changes to it stay.
+The file replaces your own Bobby settings when you first get it, and again when a release changes it. Between those releases, your changes to it stay. If a release removes the file from the pack, your copy is deleted too, and Bobby goes back to its default settings.
 
 **If you used Bobby before you got this file, delete its old chunks once.** They can already be a mix of both servers. Close the game and delete the `.bobby` folder, which is next to `options.txt` in the instance. It only contains saved copies of chunks, not worlds, and Bobby fills it again as you play. On macOS and Linux the folder is hidden.
+
+Until you delete it, Bobby can say in chat that the world contains data from an old version of Minecraft and ask you to run `/bobby upgrade`. Do not run it on the old chunks: it can mix both servers again. If you already ran it, delete the `.bobby` folder in the same way.
 
 ## Maintaining the packs
 
@@ -168,6 +170,8 @@ Only add a config file when a mod's default settings cause a problem on SMP or C
 1. Run `packwiz refresh` in the pack's folder.
 2. Add the path to `files` in the pack's expected list, such as `expected/client.toml`.
 3. Tell members about it in [Installing the Client pack](#installing-the-client-pack), and in the release notes after the release is published. The notes only list mod changes by themselves.
+
+If you remove a config file from the pack later, also by reverting the change that added it, packwiz-installer deletes it from every member's instance, with the changes they made to it. The mod then goes back to its default settings. Tell members in the release notes.
 
 ### Check your changes
 
