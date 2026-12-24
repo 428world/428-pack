@@ -583,11 +583,32 @@ class GitHubReleaseTest(unittest.TestCase):
         with socket.socket() as closed:  # Nothing listens on its port, so connections are refused.
             closed.bind(("127.0.0.1", 0))
             port = closed.getsockname()[1]
-        self.webhook = f"http://127.0.0.1:{port}/api/webhooks/428/secret-token"
         tag = self.publish_notes("Notes")
-        result = self.assert_announcement_fails(tag, "ConnectionRefusedError")
-        self.assertEqual(self.waits(), [1, 2, 4, 8])
-        self.assertNotIn("may be in the channel", result.stderr)
+        for host, problem in (
+            (f"127.0.0.1:{port}", "ConnectionRefusedError"),
+            ("discord.invalid", "gaierror"),  # No DNS server has names that end in .invalid.
+        ):
+            with self.subTest(host):
+                self.waits_file.write_text("")
+                self.webhook = f"http://{host}/api/webhooks/428/secret-token"
+                result = self.assert_announcement_fails(tag, problem)
+                self.assertEqual(self.waits(), [1, 2, 4, 8])
+                self.assertNotIn("may be in the channel", result.stderr)
+
+    def test_retries_a_deletion_after_any_temporary_failure(self):
+        tag = self.publish_notes("\n".join(["x" * 1500] * 3))
+        for failures, waits, left in (
+            (["disconnect", (503, {"Retry-After": "7"}), 429, 500], [1, 7, 4, 8], 0),
+            ([500] * 5, [1, 2, 4, 8], 1),
+        ):
+            with self.subTest(failures):
+                self.discord.messages.clear()
+                self.waits_file.write_text("")
+                self.discord.post_failures = [None, 400]
+                self.discord.delete_failures = failures
+                self.assert_announcement_fails(tag, "HTTP 400")
+                self.assertEqual(self.waits(), waits)
+                self.assertEqual(len(self.discord.messages), left)
 
     def test_a_failed_announcement_deletes_its_messages_so_that_it_can_be_re_run(self):
         self.discord.messages["1"] = {"content": "An earlier message"}

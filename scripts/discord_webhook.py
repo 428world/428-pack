@@ -147,7 +147,7 @@ class Webhook:
 
 
 def never_connected(error: Exception) -> bool:
-    """Whether the request failed before anything was sent. A timeout does not tell."""
+    """Whether it is certain that nothing was sent. After a timeout, for example, it is not."""
     return isinstance(getattr(error, "reason", None), (ConnectionRefusedError, socket.gaierror))
 
 
