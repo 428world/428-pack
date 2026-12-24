@@ -6,11 +6,15 @@ Usage:
   python3 scripts/github_release.py draft <tag> <folder>  save a draft release
   python3 scripts/github_release.py check <tag> <folder>  stop if the site must not be published
   python3 scripts/github_release.py publish <tag>         publish the draft
+  python3 scripts/github_release.py announce <tag>        post the published release to Discord
 
 "Re-run failed jobs" does not repeat the jobs that succeeded, even days later. So each step looks
 up the published releases again, and can be repeated after a failure. Drafts are never counted as
 releases. check and publish also look up which release the live site has. <folder> has the notes in
 notes.md, the tag that they compare with in previous.txt, and the files to attach in assets.
+
+announce replaces nothing, so it can also be repeated after a newer release. It posts to the webhook
+in the environment variable DISCORD_WEBHOOK_URL.
 """
 
 import argparse
@@ -19,6 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from discord_webhook import Webhook
 from packs import PackError
 from release import prepare, previous_release
 
@@ -76,6 +81,19 @@ def publish_draft(tag: str) -> None:
     gh("release", "edit", tag, "--tag", tag, "--verify-tag", "--draft=false", "--latest")
 
 
+def announce(tag: str) -> None:
+    webhook = Webhook()
+    release = json.loads(gh("release", "view", tag, "--json", "isDraft,url,body,assets"))
+    if release["isDraft"]:
+        raise PackError(f"The release {tag} is still a draft. Publish it before announcing it.")
+    downloads = " · ".join(f"[{asset['name']}]({asset['url']})" for asset in release["assets"])
+    webhook.post(
+        f"# [428 Pack {tag}]({release['url']})\n"
+        f"{release['body'].rstrip()}\n\n"
+        f"Downloads: {downloads}"
+    )
+
+
 def published_tags() -> list[str]:
     return [release["tagName"] for release in list_releases() if not release["isDraft"]]
 
@@ -111,11 +129,12 @@ def main() -> int:
         ("draft", save_draft),
         ("check", check_site),
         ("publish", publish_draft),
+        ("announce", announce),
     ):
         step = steps.add_parser(name)
         step.set_defaults(run=run)
         step.add_argument("tag", help="the version tag, such as v1.0.0+26.4")
-        if run is not publish_draft:
+        if run not in (publish_draft, announce):
             step.add_argument("folder", type=Path, help="the folder for the notes and assets")
     arguments = vars(parser.parse_args())
     del arguments["step"]

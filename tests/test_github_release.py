@@ -4,6 +4,8 @@ Only gh is replaced. The replacement keeps releases in a file and behaves like g
 drafts can have one tag, published releases cannot, and view, edit and delete find either kind.
 It keeps the deployments of the site in a second file. GitHub lists the newest deployment first, and
 the newest state of each first. A successful one becomes inactive when a newer one succeeds.
+
+A local HTTP server stands in for Discord. The script's waits are written to a file, not waited for.
 """
 
 import json
@@ -12,8 +14,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -60,6 +65,20 @@ if command == ["release", "create"]:
     releases.append({{"tag": tag, "draft": True, "latest": False, "notes": notes, "assets": assets}})
 elif not found:
     fail("release not found")
+elif command == ["release", "view"]:
+    pages = "https://github.com/428world/428-pack/releases"
+    release, name = found[0], tag.replace("+", "%2B")
+    fields = {{
+        "tagName": tag,
+        "isDraft": release["draft"],
+        "url": f"{{pages}}/tag/{{'untagged-1a2b3c' if release['draft'] else name}}",
+        "body": release["notes"],
+        "assets": [
+            {{"name": a, "url": f"{{pages}}/download/{{name}}/{{a}}"}} for a in release["assets"]
+        ],
+    }}
+    wanted = arguments[arguments.index("--json") + 1].split(",")
+    print(json.dumps({{field: fields[field] for field in wanted}}))
 elif command == ["release", "delete"]:
     if "--yes" not in flags:
         fail("cannot prompt")
@@ -75,6 +94,87 @@ else:
 state.write_text(json.dumps(releases))
 '''
 
+# Python runs a module with this name when it starts.
+NO_WAITS = """
+import os, time
+
+def sleep(seconds):
+    with open(os.environ["WAITS"], "a") as waits:
+        print(seconds, file=waits)
+
+time.sleep = sleep
+"""
+
+
+class Discord(ThreadingHTTPServer):
+    """One webhook, which answers like Discord does.
+
+    Each entry of post_failures and delete_failures replaces the answer to one request of that kind:
+    a status, a status with headers, "disconnect", or None for the usual answer.
+    """
+
+    PATH = "/api/webhooks/428/secret-token"
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), DiscordHandler)
+        self.url = f"http://127.0.0.1:{self.server_port}{self.PATH}"
+        self.messages = {}  # What the channel shows, by ID.
+        self.posts = 0
+        self.post_failures = []
+        self.delete_failures = []
+
+    def contents(self):
+        return [message["content"] for message in self.messages.values()]
+
+
+class DiscordHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def answer(self, status, body=None, headers=None):
+        self.send_response(status)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
+        self.end_headers()
+        if body is not None:
+            self.wfile.write(json.dumps(body).encode())
+
+    def fails(self, failures):
+        failure = failures.pop(0) if failures else None
+        if failure is None:
+            return False
+        if failure != "disconnect":
+            status, headers = failure if isinstance(failure, tuple) else (failure, {})
+            self.answer(status, {"message": "The test asked for this"}, headers)
+        return True
+
+    def do_POST(self):
+        discord, url = self.server, urlsplit(self.path)
+        message = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        discord.posts += 1
+        if self.fails(discord.post_failures):
+            return
+        if self.headers["User-Agent"].startswith("Python-urllib"):
+            return self.answer(403)
+        if url.path != discord.PATH:
+            return self.answer(404, {"message": "Unknown Webhook", "code": 10015})
+        if not 0 < len(message["content"].strip()) <= 2000:
+            return self.answer(400, {"message": "Invalid Form Body", "code": 50035})
+        number = str(1000 + discord.posts)
+        discord.messages[number] = message
+        if parse_qs(url.query).get("wait") != ["true"]:
+            return self.answer(204)
+        self.answer(200, {"id": number, **message})
+
+    def do_DELETE(self):
+        discord = self.server
+        if self.fails(discord.delete_failures):
+            return
+        number = self.path.removeprefix(f"{discord.PATH}/messages/")
+        if discord.messages.pop(number, None) is None:
+            return self.answer(404, {"message": "Unknown Message", "code": 10008})
+        self.answer(204)
+
 
 class GitHubReleaseTest(unittest.TestCase):
     def setUp(self):
@@ -89,6 +189,17 @@ class GitHubReleaseTest(unittest.TestCase):
         self.state.write_text("[]")
         self.deployments = self.folder / "deployments.json"
         self.deployments.write_text("[]")
+        python = self.folder / "python"
+        python.mkdir()
+        (python / "sitecustomize.py").write_text(NO_WAITS)
+        self.waits_file = self.folder / "waits.txt"
+        self.waits_file.touch()
+
+        self.discord = Discord()
+        self.addCleanup(self.discord.server_close)
+        threading.Thread(target=self.discord.serve_forever, daemon=True).start()
+        self.addCleanup(self.discord.shutdown)
+        self.webhook = self.discord.url
 
         self.repo = self.folder / "repo"
         shutil.copytree(
@@ -125,6 +236,9 @@ class GitHubReleaseTest(unittest.TestCase):
                 "GH_STATE": str(self.state),
                 "GH_DEPLOYMENTS": str(self.deployments),
                 "GH_FAILS": fails,
+                "PYTHONPATH": str(self.folder / "python"),
+                "WAITS": str(self.waits_file),
+                "DISCORD_WEBHOOK_URL": self.webhook,
             },
         )
 
@@ -169,6 +283,16 @@ class GitHubReleaseTest(unittest.TestCase):
         self.step("draft", tag, self.build(tag))
         self.deploy(tag)
         self.step("publish", tag)
+
+    def publish_notes(self, notes, tag="v1.0.0+26.4", draft=False):
+        """Put a release with these notes on GitHub, without the steps before it."""
+        assets = ["428-client-modrinth.mrpack", "428-client-prism.zip"]
+        release = {"tag": tag, "draft": draft, "latest": True, "notes": notes, "assets": assets}
+        self.state.write_text(json.dumps([*self.releases(), release]))
+        return tag
+
+    def waits(self):
+        return [float(line) for line in self.waits_file.read_text().split()]
 
     def releases(self):
         return json.loads(self.state.read_text())
@@ -293,6 +417,47 @@ class GitHubReleaseTest(unittest.TestCase):
         before = self.releases()
         self.assert_stops(self.run_script("draft", tag, self.build_folder(tag)), "already released")
         self.assertEqual(self.releases(), before)
+
+    def test_announces_a_release_with_its_title_notes_and_downloads(self):
+        tag = self.publish_notes("Nothing changed.\n\n- [`mod-1.0`](https://example.invalid/mod)\n")
+        self.publish_notes("Newer notes", tag="v1.1.0+26.4")
+        self.step("announce", tag)
+        (message,) = self.discord.messages.values()
+        pages = "https://github.com/428world/428-pack/releases"
+        self.assertEqual(
+            message["content"],
+            f"# [428 Pack v1.0.0+26.4]({pages}/tag/v1.0.0%2B26.4)\n"
+            "Nothing changed.\n\n- [`mod-1.0`](https://example.invalid/mod)\n\n"
+            "Downloads: "
+            f"[428-client-modrinth.mrpack]({pages}/download/v1.0.0%2B26.4/428-client-modrinth.mrpack)"
+            f" · [428-client-prism.zip]({pages}/download/v1.0.0%2B26.4/428-client-prism.zip)",
+        )
+        self.assertEqual(message["allowed_mentions"], {"parse": []})
+        self.assertEqual(message["flags"], 1 << 2)  # SUPPRESS_EMBEDS
+
+    def test_does_not_announce_a_draft_or_missing_release(self):
+        tag = self.publish_notes("Notes", draft=True)
+        self.assert_stops(self.run_script("announce", tag), f"{tag} is still a draft")
+        self.assert_stops(self.run_script("announce", "v2.0.0+26.4"), "release not found")
+        self.assertEqual(self.discord.posts, 0)
+
+    def test_does_not_announce_without_a_usable_webhook_url(self):
+        tag = self.publish_notes("Notes")
+        for self.webhook in ("", " \n"):
+            with self.subTest(self.webhook):
+                self.assert_stops(
+                    self.run_script("announce", tag), "DISCORD_WEBHOOK_URL is missing or empty"
+                )
+        for self.webhook in (
+            "secret-token",
+            "http://[secret-token",
+            "https://discord.invalid/api/secret-token?thread_id=1",
+            "https://discord.invalid/api/secret-token é",
+        ):
+            with self.subTest(self.webhook):
+                result = self.run_script("announce", tag)
+                self.assert_stops(result, "DISCORD_WEBHOOK_URL is not the URL of a webhook")
+                self.assertNotIn("secret-token", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
