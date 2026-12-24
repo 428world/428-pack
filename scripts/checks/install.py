@@ -1,4 +1,4 @@
-"""Installs each pack with packwiz-installer and checks the mods that end up installed.
+"""Installs each pack with packwiz-installer and checks the mods and files that end up installed.
 
 They must match expected/<pack>.toml, and a mod in several packs must be the same build in each.
 """
@@ -43,7 +43,7 @@ def check_pack(site: Site, pack: Pack) -> tuple[list[str], dict[str, str]]:
         failure = install(site.pack_url(pack), expected["side"], folder)
         if failure:
             return [failure], {}
-        problems = mod_list_problems(Counter(expected["mods"]), folder)
+        problems = content_problems(expected, folder)
         problems += mods_not_always_installed(site.folder / pack.name, expected["side"], folder)
         return problems, installed_builds(folder)
 
@@ -59,21 +59,23 @@ def install(pack_url: str, side: str, folder: Path) -> str | None:
     return tools.run_installer(command, folder, "install")
 
 
-def mod_list_problems(expected: Counter, folder: Path) -> list[str]:
-    """Installed mods that are missing or extra, and files that are not mods."""
+def content_problems(expected: dict, folder: Path) -> list[str]:
+    """Mods and files that are missing or extra, compared with an expected/<pack>.toml."""
+    mods, files = Counter(expected["mods"]), expected.get("files", [])
     installed = Counter()
-    problems = []
+    problems = [f"missing file: {name}" for name in files if not (folder / name).is_file()]
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
         name = path.relative_to(folder).as_posix()
-        if name == "packwiz.json":  # packwiz-installer's own record
+        # packwiz.json is packwiz-installer's own record.
+        if name == "packwiz.json" or name in files:
             continue
         mod = mod_id(path) if path.parent == folder / "mods" else None
         if mod is None:
-            problems.append(f"installed a file that is not a mod: {name}")
+            problems.append(f"installed a file that is not a mod or an expected file: {name}")
         else:
             installed[mod] += 1
-    problems += [f"missing mod: {mod}" for mod in (expected - installed).elements()]
-    problems += [f"extra mod: {mod}" for mod in (installed - expected).elements()]
+    problems += [f"missing mod: {mod}" for mod in (mods - installed).elements()]
+    problems += [f"extra mod: {mod}" for mod in (installed - mods).elements()]
     return problems
 
 

@@ -1,5 +1,7 @@
-# Fabric mod IDs that must be installed, as written in each JAR's fabric.mod.json.
 side = "client"
+# Files other than mods that must be installed. They replace the ones that members have.
+files = ["config/bobby.conf"]
+# Fabric mod IDs that must be installed, as written in each JAR's fabric.mod.json.
 mods = [
     "appleskin",
     "axiom",
