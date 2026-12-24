@@ -2,8 +2,9 @@
 
 Only gh is replaced. The replacement keeps releases in a file and behaves like gh 2 does: several
 drafts can have one tag, published releases cannot, and view, edit and delete find either kind.
-It keeps the deployments of the site in a second file. GitHub lists the newest deployment first, and
-the newest state of each first. A successful one becomes inactive when a newer one succeeds.
+It keeps the deployments in a second file. GitHub lists the newest deployment first, and the newest
+state of each first. A successful one becomes inactive when a newer one succeeds. Without an
+environment in the query, GitHub lists the deployments of all environments.
 
 A local HTTP server stands in for Discord. The script's waits are written to a file, not waited for.
 """
@@ -23,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 GH = '''#!{python}
-import json, os, pathlib, sys
+import json, os, pathlib, sys, urllib.parse
 
 state = pathlib.Path(os.environ["GH_STATE"])
 releases = json.loads(state.read_text())
@@ -39,8 +40,12 @@ if sys.argv[1] == "api":
     path = sys.argv[2]
     if os.environ.get("GH_FAILS") == "api":
         fail("HTTP 503: Service Unavailable")
-    if path.startswith("repos/{{owner}}/{{repo}}/deployments?environment=github-pages"):
-        listed = [{{"id": i, "ref": d["ref"]}} for i, d in enumerate(deployments)]
+    if path.startswith("repos/{{owner}}/{{repo}}/deployments?"):
+        wanted = urllib.parse.parse_qs(path.split("?")[1]).get("environment")
+        listed = [
+            {{"id": i, "ref": d["ref"]}} for i, d in enumerate(deployments)
+            if not wanted or d["environment"] in wanted
+        ]
         print(json.dumps(listed[::-1]))
     else:
         number = int(path.removeprefix("repos/{{owner}}/{{repo}}/deployments/").split("/")[0])
@@ -273,12 +278,13 @@ class GitHubReleaseTest(unittest.TestCase):
     def deploy(self, tag, state="success"):
         """The publish-site job, which checks the tag while its own deployment is in progress."""
         earlier = json.loads(self.deployments.read_text())
-        running = {"ref": tag, "states": ["in_progress"]}
+        running = {"environment": "github-pages", "ref": tag, "states": ["in_progress"]}
         self.deployments.write_text(json.dumps([*earlier, running]))
         self.step("check", tag, self.build_folder(tag))
         if state == "success":
             for deployment in earlier:
-                if deployment["states"][0] == "success":
+                same = deployment["environment"] == running["environment"]
+                if same and deployment["states"][0] == "success":
                     deployment["states"].insert(0, "inactive")
         running["states"].insert(0, state)
         self.deployments.write_text(json.dumps([*earlier, running]))
@@ -355,6 +361,21 @@ class GitHubReleaseTest(unittest.TestCase):
         self.deploy(newer, state="failure")
         self.release(older)
         self.assertEqual(self.published(), [older])
+
+    def test_an_announcement_does_not_change_which_release_is_live(self):
+        first, older, newer = self.tag("1.0.0"), self.tag("1.0.1"), self.tag("1.1.0")
+        self.release(first)
+        self.step("draft", newer, self.build(newer))
+        self.deploy(newer)  # Then publishing the release fails.
+        # Re-running the announcement of the first release makes the newest deployment.
+        announcement = {"environment": "discord", "ref": first, "states": ["success"]}
+        deployments = json.loads(self.deployments.read_text())
+        self.deployments.write_text(json.dumps([*deployments, announcement]))
+        self.step("draft", older, self.build(older))
+        self.assert_stops(
+            self.run_script("check", older, self.build_folder(older)),
+            f"{older} is not newer than {newer}",
+        )
 
     def test_stops_when_another_version_was_published_after_the_notes_were_written(self):
         first, between = self.tag("1.0.0"), self.tag("2.0.0", "26.5")
