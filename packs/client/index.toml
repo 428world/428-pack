@@ -25,6 +25,11 @@ hash = "5ca5d55ef0eee69404b47c362de7b4282f7d5886c857940a5082d4b86f062230"
 metafile = true
 
 [[files]]
+file = "mods/carpet-tis-addition.pw.toml"
+hash = "b1c94202f54f5c253301ac55cad2626055256b71b5f4f78b94268cef29e1170c"
+metafile = true
+
+[[files]]
 file = "mods/carpet.pw.toml"
 hash = "60b12add02bb313c9d4297ec244cc75bfb2317af0745548fc6fdd0a8d88680eb"
 metafile = true
