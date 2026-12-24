@@ -1,12 +1,14 @@
 #!/bin/sh
-# Installs the latest release of a pack, then starts the Fabric server in the current folder.
+# Checks that the server in the current folder has the Minecraft and loader versions that the latest
+# release of a pack needs, installs that release, then starts the server.
 # MCDReforged runs this at every server start. The README explains how to set it up.
 #
 # Settings, as environment variables:
 #   PACK_URL          URL of the server's pack.toml. Required.
 #   JAVA_OPTIONS      Java options for the server, such as its memory. Default: -Xms4G -Xmx4G
 #   SERVER_JAR        JAR that starts the Fabric server. Default: fabric-server-launch.jar
-#   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed.
+#   SKIP_PACK_UPDATE  Set to 1 to start with the mods that are already installed, without checking
+#                     the versions.
 #                     Refused if there is no installed pack, or while a failed install
 #                     has changed only some of the mods.
 set -eu
@@ -25,12 +27,6 @@ say() {
 
 stop() {
     say "Server not started: $*"
-    explain_skip
-    exit 1
-}
-
-# Says if SKIP_PACK_UPDATE can start the server. Forgets a failed install that changed no mods.
-explain_skip() {
     if half_installed; then
         say "An install changed only some of the mods, so the mods folder is incomplete or a mix of two releases."
         say "Let an install finish, or restore mods and packwiz.json from a backup. See the README."
@@ -39,8 +35,9 @@ explain_skip() {
         say "There is no installed pack to start with, so an install must succeed first."
     else
         rm -f "$mods_before"
-        say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1."
+        say "To start with the mods that are already installed, set SKIP_PACK_UPDATE=1, if the server still has the versions that they need."
     fi
+    exit 1
 }
 
 # -L: a mod can be a symlink, and so can the mods folder.
@@ -120,16 +117,16 @@ $versions
 EOF
     needed="Minecraft $minecraft and Fabric loader $loader"
     [ "$installed" != "$needed" ] || return 0
-    say "Server not started: the pack needs $needed."
-    say "Installed: $installed."
-    explain_skip
+    say "The pack needs: $needed"
+    say "Installed:      $installed"
+    (stop "the installed versions are not the ones that the pack needs.") || true
     say "To install the needed versions, enter !!MCDR server stop and back up the world."
     say "Then run this in the server folder, and enter !!MCDR server start:"
     # Keep the fabric-installer version the same as in the README.
     say "  java -jar fabric-installer-1.1.2.jar server -mcversion $minecraft -loader $loader -downloadMinecraft"
-    say "No mods were changed. Waiting for !!MCDR server stop."
+    say "This start changed no mods. Waiting for !!MCDR server stop."
     # MCDReforged sends "stop". The loop also ends when the console closes.
-    while read -r line && [ "${line%"$(printf '\r')"}" != stop ]; do :; done
+    while read -r line && [ "$line" != stop ]; do :; done
     exit 0
 }
 

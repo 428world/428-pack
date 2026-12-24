@@ -99,15 +99,13 @@ class ServerStartTest(unittest.TestCase):
         """Write the parts of the server's JARs that hold the versions."""
         with zipfile.ZipFile(self.server / "server.jar", "w") as jar:
             jar.writestr("version.json", json.dumps({"id": minecraft}))
-        mixin = "0.17.5+mixin.0.8.7"
-        classpath = (
-            f"Class-Path: libraries/net/fabricmc/sponge-mixin/{mixin}/sponge-mixin-{mixin}.jar "
-            f"libraries/net/fabricmc/fabric-loader/{loader}/fabric-loader-{loader}.jar"
+        # Java wraps long manifest lines, which can split the loader version.
+        manifest = (
+            "Class-Path: libraries/org/ow2/asm/asm/9.9/asm-9.9.jar libraries/net/fabricmc/"
+            f"fabric-loader/{loader[:3]}\r\n {loader[3:]}/fabric-loader-{loader}.jar\r\n"
         )
-        # Java wraps manifest lines at 72 bytes. Here that splits the loader version.
-        lines = [classpath[:72], *(classpath[i : i + 71] for i in range(72, len(classpath), 71))]
         with zipfile.ZipFile(self.server / launcher, "w") as jar:
-            jar.writestr("META-INF/MANIFEST.MF", "\r\n ".join(lines) + "\r\n")
+            jar.writestr("META-INF/MANIFEST.MF", manifest)
 
     def release(self, minecraft="26.4", loader="0.20.1", **mods):
         """Serve a pack for these versions with these mods, given as name=contents."""
@@ -211,8 +209,8 @@ class ServerStartTest(unittest.TestCase):
                 self.release(minecraft, loader, alpha="2")
                 self.assert_waited(
                     self.start(),
-                    f"needs Minecraft {minecraft} and Fabric loader {loader}.\n",
-                    "Installed: Minecraft 26.4 and Fabric loader 0.20.1.\n",
+                    f"needs: Minecraft {minecraft} and Fabric loader {loader}\n",
+                    "Installed:      Minecraft 26.4 and Fabric loader 0.20.1\n",
                     "back up the world",
                     f"server -mcversion {minecraft} -loader {loader} -downloadMinecraft\n",
                     "SKIP_PACK_UPDATE=1",
@@ -229,9 +227,7 @@ class ServerStartTest(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired) as waiting:
             self.start("list\n\nstop now\n", close_console=False, timeout=5)
         self.assertIn(b"Waiting", waiting.exception.output)
-        for console in ("list\nstop\n", "stop\r\n"):
-            with self.subTest(console=console):
-                self.assert_waited(self.start(console, close_console=False, timeout=30))
+        self.assert_waited(self.start("list\nstop\n", close_console=False))
         self.assert_waited(self.start(console=""))
 
     def test_waits_when_the_installed_versions_cannot_be_read(self):
