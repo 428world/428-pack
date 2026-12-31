@@ -36,7 +36,7 @@ metafile = true
 
 [[files]]
 file = "mods/chat-heads.pw.toml"
-hash = "0d1b5809ad943eb5f981fed8e44edade646c8a4456c1dec68a39ebf71c3429f2"
+hash = "0bfc703c430824c6b67b48fa77a47fe1e23d44ad862a35fb5dde2a3d36812ad6"
 metafile = true
 
 [[files]]
@@ -71,7 +71,7 @@ metafile = true
 
 [[files]]
 file = "mods/immediatelyfast.pw.toml"
-hash = "e21b64481b1bd0f3f3760a50fa68bbcb5eb559980c9b881998f7e538c1894fd9"
+hash = "ed3f860ddcb96f0e9d3ab01c89f82302316f8afa21d74dc1b45d795c548ad005"
 metafile = true
 
 [[files]]
@@ -81,12 +81,12 @@ metafile = true
 
 [[files]]
 file = "mods/item-scroller.pw.toml"
-hash = "fef496555a419f867d5a95ba3b21814ce423a0f83c9ba71545c696f581d86114"
+hash = "d239e5e7eae840f19b6d60e535ac1893e14f7fc5f9169c72f8a33f3e12e7ebd0"
 metafile = true
 
 [[files]]
 file = "mods/litematica.pw.toml"
-hash = "8d72aa2be5b9ea10d244b5fee0f1ef6c5df5aaa56c67b2b323bc485e123c18a8"
+hash = "e45bec9a3ef04d5ac6e655969edc263af118c3def55a73c8d1755bea95ce3a35"
 metafile = true
 
 [[files]]
@@ -101,7 +101,7 @@ metafile = true
 
 [[files]]
 file = "mods/malilib.pw.toml"
-hash = "0776cb80decbbcdd922b7f7f190543ba8178db741214b51746180641ab405856"
+hash = "be7c7734049b82a942342c6e513cb828e9ffc61fcb3425ebea14229cb1fddd68"
 metafile = true
 
 [[files]]
@@ -111,7 +111,7 @@ metafile = true
 
 [[files]]
 file = "mods/minihud.pw.toml"
-hash = "e6e2ddb4ed1f7171ee83e80aea6250dadeaf638ae7ad96cb62dd1427636c3462"
+hash = "0d749aa5f9749ca11fa2b018368550bf340ac645669cd2ef11705d9279b890d5"
 metafile = true
 
 [[files]]
@@ -126,7 +126,7 @@ metafile = true
 
 [[files]]
 file = "mods/reeses-sodium-options.pw.toml"
-hash = "0f889d3ab2f715b91b95bc03639c4981f134060335b5b91bad48f2367f394af8"
+hash = "4009fa71ea3ec73c45c21a2fb2de4cb0abe5fb9df602b391ff957c8243061c14"
 metafile = true
 
 [[files]]
@@ -146,12 +146,12 @@ metafile = true
 
 [[files]]
 file = "mods/tweakeroo.pw.toml"
-hash = "f46acc1123d6e09eff3e58f44ec3fe61e71e637df130185e7682db413d9383a8"
+hash = "02edef07502934646b54ca4b805bb2719681888dc73947b0ddd660e6596173ec"
 metafile = true
 
 [[files]]
 file = "mods/xaeros-minimap.pw.toml"
-hash = "02d52352b7b1eff2eb5eaa151ad2638ac53897857b8caf89d89a05096eecd06c"
+hash = "a4619ab2531f2f912aa27ece24f5bcdbc6ad6ba19e860ef7d98f6c6fed187e28"
 metafile = true
 
 [[files]]
