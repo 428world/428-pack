@@ -25,6 +25,7 @@ mods = [
     "malilib",
     "matlib",
     "minihud",
+    "modmenu",
     "no-telemetry",
     "reeses-sodium-options",
     "sodium",
